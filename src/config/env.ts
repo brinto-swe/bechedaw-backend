@@ -1,0 +1,24 @@
+import { z } from "zod";
+
+const envSchema = z.object({
+  PORT: z.string().trim().regex(/^\d+$/).transform(Number)
+    .pipe(z.number().int().min(1).max(65535)).default(5000),
+  FRONTEND_ORIGIN: z.string().trim().refine((value) => {
+    const url = URL.parse(value);
+    return (url?.protocol === "http:" || url?.protocol === "https:") &&
+      url.origin === value;
+  }),
+  MONGODB_URI: z.string().trim().regex(/^mongodb(?:\+srv)?:\/\/[^/?#\s]+/),
+  MONGODB_DB_NAME: z.string().trim().min(1)
+    .regex(/^[^/\\. "$*<>:|?\x00]+$/)
+    .refine((name) => Buffer.byteLength(name) < 64),
+});
+
+export function readEnv() {
+  const result = envSchema.safeParse(process.env);
+  if (!result.success) {
+    const names = new Set(result.error.issues.map((issue) => issue.path[0]));
+    throw new Error(`Invalid environment variables: ${[...names].join(", ")}`);
+  }
+  return result.data;
+}
