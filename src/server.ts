@@ -2,10 +2,12 @@ import { createServer, type Server } from "node:http";
 import { createApp } from "./app.js";
 import { createDatabase } from "./config/database.js";
 import { readEnv } from "./config/env.js";
+import { configureHttpsProxy } from "./config/https-proxy.js";
 import { createAuth } from "./modules/auth/auth.js";
 
 async function start() {
   const env = readEnv();
+  configureHttpsProxy(env.BETTER_AUTH_URL);
   const database = createDatabase(env);
   let server: Server | undefined;
   let stopping = false;

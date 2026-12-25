@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { z } from "zod";
 import type { createDatabase } from "../../config/database.js";
 import type { readEnv } from "../../config/env.js";
 
@@ -13,6 +14,22 @@ export function createAuth(
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
     trustedOrigins: [env.FRONTEND_ORIGIN],
+    user: {
+      additionalFields: {
+        // A preference for onboarding only. It does not grant permissions.
+        accountIntent: {
+          type: "string",
+          required: false,
+          validator: { input: z.enum(["buy", "sell"]) },
+        },
+      },
+    },
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+    },
     socialProviders: {
       google: {
         clientId: env.GOOGLE_CLIENT_ID,
