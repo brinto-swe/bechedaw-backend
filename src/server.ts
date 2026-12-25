@@ -1,20 +1,21 @@
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { createApp } from "./app.js";
 import { createDatabase } from "./config/database.js";
 import { readEnv } from "./config/env.js";
+import { createAuth } from "./modules/auth/auth.js";
 
 async function start() {
   const env = readEnv();
-  const app = createApp(env.FRONTEND_ORIGIN);
   const database = createDatabase(env);
-  const server = createServer(app);
+  let server: Server | undefined;
   let stopping = false;
 
   async function shutdown() {
     if (stopping) return;
     stopping = true;
-    if (server.listening) {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (server?.listening) {
+      const runningServer = server;
+      await new Promise<void>((resolve) => runningServer.close(() => resolve()));
     }
     try {
       await database.close();
@@ -39,7 +40,19 @@ async function start() {
   }
 
   if (stopping) return;
-  app.locals.db = database.db;
+  try {
+    const auth = createAuth(env, database);
+    await auth.$context;
+    if (stopping) return;
+    const app = createApp(env.FRONTEND_ORIGIN, auth);
+    app.locals.db = database.db;
+    server = createServer(app);
+  } catch {
+    console.error("Auth initialization failed.");
+    process.exitCode = 1;
+    await shutdown();
+    return;
+  }
   server.on("error", () => {
     console.error("HTTP server failed to start.");
     process.exitCode = 1;

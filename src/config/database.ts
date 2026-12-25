@@ -11,6 +11,7 @@ export function createDatabase(env: ReturnType<typeof readEnv>) {
 
   const db = client.db(env.MONGODB_DB_NAME);
   return {
+    client,
     db,
     async connect() {
       await client.connect();

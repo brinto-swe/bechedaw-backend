@@ -1,13 +1,19 @@
 import { z } from "zod";
 
+const httpOrigin = z.string().trim().refine((value) => {
+  const url = URL.parse(value);
+  return (url?.protocol === "http:" || url?.protocol === "https:") &&
+    url.origin === value;
+});
+
 const envSchema = z.object({
   PORT: z.string().trim().regex(/^\d+$/).transform(Number)
     .pipe(z.number().int().min(1).max(65535)).default(5000),
-  FRONTEND_ORIGIN: z.string().trim().refine((value) => {
-    const url = URL.parse(value);
-    return (url?.protocol === "http:" || url?.protocol === "https:") &&
-      url.origin === value;
-  }),
+  FRONTEND_ORIGIN: httpOrigin,
+  BETTER_AUTH_URL: httpOrigin,
+  BETTER_AUTH_SECRET: z.string().trim().min(32),
+  GOOGLE_CLIENT_ID: z.string().trim().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
   MONGODB_URI: z.string().trim().regex(/^mongodb(?:\+srv)?:\/\/[^/?#\s]+/),
   MONGODB_DB_NAME: z.string().trim().min(1)
     .regex(/^[^/\\. "$*<>:|?\x00]+$/)
