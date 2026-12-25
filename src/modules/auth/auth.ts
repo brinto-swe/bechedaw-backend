@@ -3,6 +3,7 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { z } from "zod";
 import type { createDatabase } from "../../config/database.js";
 import type { readEnv } from "../../config/env.js";
+import { userCollection } from "./roles.js";
 
 export function createAuth(
   env: ReturnType<typeof readEnv>,
@@ -15,7 +16,14 @@ export function createAuth(
     basePath: "/api/auth",
     trustedOrigins: [env.FRONTEND_ORIGIN],
     user: {
+      modelName: userCollection,
       additionalFields: {
+        role: {
+          type: "string",
+          input: false,
+          required: false,
+          defaultValue: "buyer",
+        },
         // A preference for onboarding only. It does not grant permissions.
         accountIntent: {
           type: "string",

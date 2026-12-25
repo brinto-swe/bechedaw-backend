@@ -1,19 +1,29 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
+import type { Db } from "mongodb";
+import { requireRole, requireSession } from "./middlewares/authorization.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { notFound } from "./middlewares/not-found.js";
 import type { createAuth } from "./modules/auth/auth.js";
+import { roles } from "./modules/auth/roles.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
-export function createApp(frontendOrigin: string, auth: ReturnType<typeof createAuth>) {
+export function createApp(frontendOrigin: string, auth: ReturnType<typeof createAuth>, db: Db) {
   const app = express();
+  app.locals.db = db;
 
   app.use(cors({
     origin: (origin, callback) => callback(null, origin === frontendOrigin),
     credentials: true,
   }));
   app.all("/api/auth/*splat", toNodeHandler(auth));
+  app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
+    res.json({ role: res.locals.user.role });
+  });
+  app.use("/api/seller-applications", requireSession(auth, db),
+    createSellerApplicationRouter(db, frontendOrigin));
   app.use("/api/health", healthRouter);
   app.use(notFound);
   app.use(errorHandler);

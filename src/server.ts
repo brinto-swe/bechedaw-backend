@@ -46,8 +46,7 @@ async function start() {
     const auth = createAuth(env, database);
     await auth.$context;
     if (stopping) return;
-    const app = createApp(env.FRONTEND_ORIGIN, auth);
-    app.locals.db = database.db;
+    const app = createApp(env.FRONTEND_ORIGIN, auth, database.db);
     server = createServer(app);
   } catch {
     console.error("Auth initialization failed.");
