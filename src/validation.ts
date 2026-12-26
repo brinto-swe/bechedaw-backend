@@ -4,6 +4,10 @@ import { z } from "zod";
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number);
 const maxLimit = 100;
 
+export const dateRangeQuery = z.strictObject({
+  days: positiveInteger.pipe(z.int().max(90)).default(30),
+});
+
 export function literalSearch(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

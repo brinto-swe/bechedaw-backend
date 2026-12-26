@@ -6,6 +6,7 @@ import { requireRole, requireSession } from "./middlewares/authorization.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { notFound } from "./middlewares/not-found.js";
 import { createAdminUsersRouter } from "./modules/admin/admin-users.routes.js";
+import { createAdminAnalyticsRouter } from "./modules/admin/admin-analytics.routes.js";
 import type { createAuth } from "./modules/auth/auth.js";
 import { roles } from "./modules/auth/roles.js";
 import { createAdminCategoriesRouter, createPublicCategoriesRouter } from "./modules/categories/categories.routes.js";
@@ -42,6 +43,8 @@ export function createApp(
   });
   app.use("/api/admin/users", requireSession(auth, db), requireRole("admin"),
     createAdminUsersRouter(db));
+  app.use("/api/admin/analytics", requireSession(auth, db), requireRole("admin"),
+    createAdminAnalyticsRouter(db));
   app.use("/api/admin/listings", requireSession(auth, db), requireRole("admin"),
     createAdminListingsRouter(db, frontendOrigin));
   app.use("/api/admin/orders", requireSession(auth, db), requireRole("admin"), createAdminOrdersRouter(db));

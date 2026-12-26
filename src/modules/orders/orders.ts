@@ -34,6 +34,7 @@ export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "pa
 export async function ensureOrderIndexes(db: Db) {
   await db.collection<Order>("orders").createIndexes([
     { key: newestFirst },
+    { key: { "checkout.paidAt": 1 }, partialFilterExpression: verifiedPaid },
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
     { key: { sellerId: 1, ...newestFirst }, partialFilterExpression: verifiedPaid },
