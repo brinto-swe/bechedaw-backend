@@ -20,6 +20,7 @@ type Decision = { decision: "approve" } | { decision: "reject"; reason: string }
 type Listing = ListingInput & Partial<ListingImage> & {
   sellerId: ObjectId;
   sellerUnavailable?: boolean;
+  viewCount?: number;
   status: ListingStatus;
   moderation?: Decision & { reviewerId: ObjectId; reviewedAt: Date };
   createdAt: Date;
@@ -201,6 +202,7 @@ type PublicQuery = {
   search?: string;
   category?: string;
   condition?: string;
+  location?: string;
   minPrice?: number;
   maxPrice?: number;
 };
@@ -229,6 +231,16 @@ function approvedSearch(terms: string[]): Filter<Listing> {
 }
 
 export function publicListings(db: Db) {
+  async function filters() {
+    const collection = db.collection<Listing>("listings");
+    const visible = approvedSearch([]);
+    const [conditions, locations] = await Promise.all([
+      collection.distinct("condition", visible),
+      collection.distinct("location", visible),
+    ]);
+    return { conditions, locations };
+  }
+
   async function assistantCandidates(terms: string[]) {
     if (!terms.length) return [];
     const rows = await db.collection<Listing>("listings")
@@ -255,7 +267,7 @@ export function publicListings(db: Db) {
   }
 
   async function list(query: PublicQuery) {
-    const { page, limit, search, category, condition, minPrice, maxPrice, sort } = query;
+    const { page, limit, search, category, condition, location, minPrice, maxPrice, sort } = query;
     const filter = approvedSearch(search ? [search] : []);
     if (category) {
       const match = await categories(db).findBySlug(category);
@@ -263,6 +275,7 @@ export function publicListings(db: Db) {
       filter.categoryId = match._id;
     }
     if (condition) filter.condition = new RegExp("^" + literalSearch(condition) + "$", "i");
+    if (location) filter.location = new RegExp("^" + literalSearch(location) + "$", "i");
     if (minPrice !== undefined || maxPrice !== undefined) {
       filter.price = {
         ...(minPrice !== undefined && { $gte: minPrice }),
@@ -276,9 +289,16 @@ export function publicListings(db: Db) {
   async function get(id: ObjectId) {
     const row = await db.collection<Listing>("listings").findOne({ _id: id, ...approvedSearch([]) });
     if (!row) return null;
-    const [view] = await publicViews(db, [row]);
-    return view;
+    const [[view], [sellerRating]] = await Promise.all([
+      publicViews(db, [row]),
+      db.collection("reviews").aggregate<{ average: number; count: number }>([
+        { $match: { sellerId: row.sellerId, status: "approved", publicConsent: true } },
+        { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } },
+        { $project: { _id: 0, average: 1, count: 1 } },
+      ]).toArray(),
+    ]);
+    return { ...view, sellerRating: sellerRating ?? null, viewCount: row.viewCount };
   }
 
-  return { list, get, forWishlist, assistantCandidates };
+  return { list, get, filters, forWishlist, assistantCandidates };
 }

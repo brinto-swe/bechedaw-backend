@@ -11,6 +11,7 @@ const listQuery = pagination.extend({
   search: z.string().trim().max(100).optional(),
   category: z.string().trim().max(200).regex(/^[\p{L}\p{M}\p{N}]+(?:-[\p{L}\p{M}\p{N}]+)*$/u).optional(),
   condition: z.string().trim().min(1).max(60).optional(),
+  location: z.string().trim().min(1).max(120).optional(),
   minPrice: price.optional(),
   maxPrice: price.optional(),
   sort: z.enum(["newest", "price-asc", "price-desc"]).default("newest"),
@@ -27,6 +28,10 @@ export function createPublicListingsRouter(db: Db) {
       return;
     }
     res.json(await service.list(query.data));
+  });
+
+  router.get("/filters", async (_req, res) => {
+    res.json(await service.filters());
   });
 
   router.get("/:id", async (req, res) => {
