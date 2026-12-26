@@ -1,12 +1,10 @@
 import { Router } from "express";
 import { ObjectId, type Db, type Filter } from "mongodb";
 import { z } from "zod";
+import { pagination } from "../../validation.js";
 import { roleSchema, userCollection, type Role } from "../auth/roles.js";
 
-const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number);
-const listQuery = z.strictObject({
-  page: positiveInteger.pipe(z.int().max(Math.floor(Number.MAX_SAFE_INTEGER / 100))).default(1),
-  limit: positiveInteger.pipe(z.int().max(100)).default(20),
+const listQuery = pagination.extend({
   search: z.string().trim().max(100).optional(),
   role: roleSchema.optional(),
 });

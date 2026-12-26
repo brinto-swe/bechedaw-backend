@@ -1,6 +1,7 @@
 import { json, Router, type ErrorRequestHandler } from "express";
-import { MongoServerError, ObjectId, type Db } from "mongodb";
+import { MongoServerError, type Db } from "mongodb";
 import { z } from "zod";
+import { objectId } from "../../validation.js";
 import { categories, categoryKey } from "./categories.js";
 
 const fields = z.strictObject({
@@ -14,19 +15,10 @@ const createInput = fields.extend({
   active: fields.shape.active.default(true),
 });
 const updateInput = fields.partial().refine((input) => Object.keys(input).length > 0);
-const categoryId = z.string().refine((id) => ObjectId.isValid(id)).transform((id) => new ObjectId(id));
 
 const categoryErrors: ErrorRequestHandler = (err, _req, res, next) => {
   if (err instanceof MongoServerError && err.code === 11000) {
     res.status(409).json({ message: "A category with this name or slug already exists." });
-    return;
-  }
-  if (err.type === "entity.parse.failed") {
-    res.status(400).json({ message: "Invalid JSON body" });
-    return;
-  }
-  if (err.type === "entity.too.large") {
-    res.status(413).json({ message: "Category request too large" });
     return;
   }
   next(err);
@@ -60,7 +52,7 @@ export function createAdminCategoriesRouter(db: Db) {
   });
 
   router.get("/:id", async (req, res) => {
-    const id = categoryId.safeParse(req.params.id);
+    const id = objectId.safeParse(req.params.id);
     if (!id.success) {
       res.status(400).json({ message: "Invalid category ID" });
       return;
@@ -74,7 +66,7 @@ export function createAdminCategoriesRouter(db: Db) {
   });
 
   router.patch("/:id", async (req, res) => {
-    const id = categoryId.safeParse(req.params.id);
+    const id = objectId.safeParse(req.params.id);
     if (!id.success) {
       res.status(400).json({ message: "Invalid category ID" });
       return;
