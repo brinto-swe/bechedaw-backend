@@ -220,7 +220,23 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
   }));
 }
 
+function approvedSearch(terms: string[]): Filter<Listing> {
+  if (!terms.length) return { status: "approved" };
+  const text = new RegExp(terms.map(literalSearch).join("|"), "i");
+  return { status: "approved", $or: [{ title: text }, { description: text }] };
+}
+
 export function publicListings(db: Db) {
+  async function assistantCandidates(terms: string[]) {
+    if (!terms.length) return [];
+    const rows = await db.collection<Listing>("listings")
+      .find(approvedSearch(terms), { projection: { title: 1, price: 1, condition: 1, location: 1 } })
+      .sort(newestFirst).limit(5).toArray();
+    return rows.map(({ _id, title, price, condition, location }) => ({
+      id: _id.toHexString(), title, price, condition, location,
+    }));
+  }
+
   async function forWishlist(ids: ObjectId[]) {
     const rows = await db.collection<Listing>("listings").find({
       _id: { $in: ids }, status: { $in: ["approved", "sold"] },
@@ -238,15 +254,11 @@ export function publicListings(db: Db) {
 
   async function list(query: PublicQuery) {
     const { page, limit, search, category, condition, minPrice, maxPrice, sort } = query;
-    const filter: Filter<Listing> = { status: "approved" };
+    const filter = approvedSearch(search ? [search] : []);
     if (category) {
       const match = await categories(db).findBySlug(category);
       if (!match) return { items: [], page, limit, total: 0 };
       filter.categoryId = match._id;
-    }
-    if (search) {
-      const text = new RegExp(literalSearch(search), "i");
-      filter.$or = [{ title: text }, { description: text }];
     }
     if (condition) filter.condition = new RegExp("^" + literalSearch(condition) + "$", "i");
     if (minPrice !== undefined || maxPrice !== undefined) {
@@ -266,5 +278,5 @@ export function publicListings(db: Db) {
     return view;
   }
 
-  return { list, get, forWishlist };
+  return { list, get, forWishlist, assistantCandidates };
 }

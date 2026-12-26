@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import type { Db } from "mongodb";
 import { requireRole, requireSession } from "./middlewares/authorization.js";
+import { createAssistantRouter } from "./modules/assistant/assistant.routes.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { notFound } from "./middlewares/not-found.js";
 import { createAdminUsersRouter } from "./modules/admin/admin-users.routes.js";
@@ -30,6 +31,7 @@ export function createApp(
   db: Db,
   checkoutGateway?: CheckoutGateway,
   verificationGateway?: VerificationGateway,
+  geminiApiKey?: string,
 ) {
   const app = express();
   app.locals.db = db;
@@ -39,6 +41,7 @@ export function createApp(
     credentials: true,
   }));
   app.all("/api/auth/*splat", toNodeHandler(auth));
+  app.use("/api/assistant", requireSession(auth, db), createAssistantRouter(db, frontendOrigin, geminiApiKey));
   app.use(paymentPath, createPaymentRouter(db, verificationGateway, frontendOrigin));
   app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
     res.json({ role: res.locals.user.role });

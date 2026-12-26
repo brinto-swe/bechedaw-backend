@@ -14,6 +14,7 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: z.string().trim().min(32),
   GOOGLE_CLIENT_ID: z.string().trim().min(1),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
+  GEMINI_API_KEY: z.string().trim().optional(),
   SSLCOMMERZ_SANDBOX_ENABLED: z.enum(["true", "false"]).transform((value) => value === "true").default(false),
   MONGODB_URI: z.string().trim().regex(/^mongodb(?:\+srv)?:\/\/[^/?#\s]+/),
   MONGODB_DB_NAME: z.string().trim().min(1)
