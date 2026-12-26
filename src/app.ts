@@ -1,11 +1,12 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import express from "express";
 import { initializeApp } from "./initialize.js";
 
 export { createApp } from "./create-app.js";
 
+const app = express();
 let initialization: ReturnType<typeof initializeApp> | undefined;
 
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
+app.use(async (req, res) => {
   initialization ??= initializeApp().catch((error) => {
     initialization = undefined;
     console.error("Application initialization failed.");
@@ -18,4 +19,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
   instance.app(req, res);
-}
+});
+
+export default app;
