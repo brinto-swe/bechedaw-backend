@@ -2,6 +2,8 @@ import { json, Router } from "express";
 import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
+import { createBuyerReviewRouter } from "../reviews/reviews.routes.js";
+import { reviews } from "../reviews/reviews.js";
 import { buyerOrders } from "./orders.js";
 import { initiateCheckout } from "./checkout.js";
 import { checkoutCustomer } from "./checkout-customer.js";
@@ -23,6 +25,7 @@ const checkoutErrors = {
 export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?: CheckoutGateway) {
   const router = Router();
   const service = buyerOrders(db);
+  const reviewService = reviews(db);
 
   router.use((req, res, next) => {
     const origin = req.get("origin");
@@ -32,6 +35,8 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?
     }
     next();
   });
+
+  router.use(createBuyerReviewRouter(db));
 
   router.post("/", json({ limit: "8kb" }), async (req, res) => {
     const input = createInput.safeParse(req.body);
@@ -90,12 +95,13 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?
       res.status(400).json({ message: "Invalid order ID" });
       return;
     }
-    const order = await service.get(new ObjectId(res.locals.user.id), id.data);
+    const buyerId = new ObjectId(res.locals.user.id);
+    const order = await service.get(buyerId, id.data);
     if (!order) {
       res.status(404).json({ message: "Order not found" });
       return;
     }
-    res.json(order);
+    res.json({ ...order, review: await reviewService.forOrder(buyerId, id.data) });
   });
 
   return router;

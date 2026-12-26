@@ -20,6 +20,7 @@ import { createPaymentRouter } from "./modules/orders/payment.routes.js";
 import { createSellerEarningsRouter } from "./modules/orders/seller-earnings.routes.js";
 import { createSellerOrdersRouter } from "./modules/orders/seller-orders.routes.js";
 import { paymentPath, type CheckoutGateway, type VerificationGateway } from "./modules/orders/sslcommerz.js";
+import { createSellerReviewsRouter } from "./modules/reviews/reviews.routes.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
 export function createApp(
@@ -59,6 +60,8 @@ export function createApp(
     createSellerOrdersRouter(db));
   app.use("/api/seller/earnings", requireSession(auth, db), requireRole("seller"),
     createSellerEarningsRouter(db));
+  app.use("/api/seller/reviews", requireSession(auth, db), requireRole("seller"),
+    createSellerReviewsRouter(db));
   app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
     createBuyerOrdersRouter(db, frontendOrigin, checkoutGateway));
   app.use("/api/seller-applications", requireSession(auth, db),
