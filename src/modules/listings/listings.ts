@@ -1,5 +1,6 @@
 import { ObjectId, type Db, type Filter, type Sort, type WithId } from "mongodb";
 import { literalSearch } from "../../validation.js";
+import { deleteListingImage, uploadListingImage, type ListingImage } from "../../config/cloudinary.js";
 import { userCollection } from "../auth/roles.js";
 import { categories } from "../categories/categories.js";
 
@@ -16,7 +17,7 @@ export const listingStatuses = ["pending", "approved", "rejected"] as const;
 type ListingStatus = typeof listingStatuses[number];
 type Decision = { decision: "approve" } | { decision: "reject"; reason: string };
 
-type Listing = ListingInput & {
+type Listing = ListingInput & Partial<ListingImage> & {
   sellerId: ObjectId;
   status: ListingStatus;
   moderation?: Decision & { reviewerId: ObjectId; reviewedAt: Date };
@@ -41,6 +42,7 @@ function listingView(listing: WithId<Listing>) {
     sellerId: listing.sellerId.toHexString(),
     categoryId: listing.categoryId.toHexString(),
     title: listing.title,
+    imageUrl: listing.imageUrl,
     description: listing.description,
     price: listing.price,
     condition: listing.condition,
@@ -64,19 +66,38 @@ export function sellerListings(db: Db) {
   const listings = db.collection<Listing>("listings");
   const categoryService = categories(db);
 
-  async function create(sellerId: ObjectId, input: ListingInput) {
+  async function create(sellerId: ObjectId, input: ListingInput, buffer?: Buffer) {
     const category = await categoryService.get(input.categoryId);
     if (!category?.active) return null;
 
+    let image: ListingImage | undefined;
+    if (buffer) {
+      try {
+        image = await uploadListingImage(buffer);
+      } catch {
+        return "upload-failed" as const;
+      }
+    }
     const now = new Date();
     const listing: Listing = {
       ...input,
+      ...image,
       sellerId,
       status: "pending",
       createdAt: now,
       updatedAt: now,
     };
-    const { insertedId } = await listings.insertOne(listing);
+    let insertedId: ObjectId;
+    try {
+      ({ insertedId } = await listings.insertOne(listing));
+    } catch (error) {
+      if (image) {
+        await deleteListingImage(image.imagePublicId).catch(() => {
+          console.error("Listing image cleanup failed.");
+        });
+      }
+      throw error;
+    }
     return listingView({ ...listing, _id: insertedId });
   }
 
@@ -180,6 +201,7 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
   return (await listingNames(db, rows)).map(({ row, sellerName, categoryName, categorySlug }) => ({
     id: row._id.toHexString(),
     title: row.title,
+    imageUrl: row.imageUrl,
     description: row.description,
     price: row.price,
     condition: row.condition,

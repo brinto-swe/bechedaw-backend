@@ -3,6 +3,7 @@ import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
 import { sellerListings } from "./listings.js";
+import { parseListingUpload } from "./listing-upload.js";
 
 const createInput = z.strictObject({
   title: z.string().trim().min(1).max(120),
@@ -13,22 +14,33 @@ const createInput = z.strictObject({
   categoryId: objectId,
 });
 
+const multipartInput = createInput.extend({
+  price: z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number).pipe(createInput.shape.price),
+});
+
 export function createSellerListingsRouter(db: Db, frontendOrigin: string) {
   const router = Router();
   const service = sellerListings(db);
 
-  router.post("/", json({ limit: "32kb" }), async (req, res) => {
+  router.post("/", (req, res, next) => {
     const origin = req.get("origin");
     if (origin && origin !== frontendOrigin) {
       res.status(403).json({ message: "Origin not allowed" });
       return;
     }
-    const input = createInput.safeParse(req.body);
+    next();
+  }, json({ limit: "32kb" }), parseListingUpload, async (req, res) => {
+    const schema = req.is("multipart/form-data") ? multipartInput : createInput;
+    const input = schema.safeParse(req.body);
     if (!input.success) {
       res.status(400).json({ message: "Invalid listing data" });
       return;
     }
-    const listing = await service.create(new ObjectId(res.locals.user.id), input.data);
+    const listing = await service.create(new ObjectId(res.locals.user.id), input.data, req.file?.buffer);
+    if (listing === "upload-failed") {
+      res.status(502).json({ message: "Couldn’t upload the image. Please try again." });
+      return;
+    }
     if (!listing) {
       res.status(400).json({ message: "Select an active category." });
       return;
