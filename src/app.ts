@@ -16,6 +16,7 @@ import { createPublicListingsRouter } from "./modules/listings/public-listings.r
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
 import { createAdminOrdersRouter, createAdminPaymentsRouter } from "./modules/orders/admin-transactions.routes.js";
 import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
+import { createBuyerWishlistRouter } from "./modules/wishlist/wishlist.routes.js";
 import { createPaymentRouter } from "./modules/orders/payment.routes.js";
 import { createSellerEarningsRouter } from "./modules/orders/seller-earnings.routes.js";
 import { createSellerOrdersRouter } from "./modules/orders/seller-orders.routes.js";
@@ -67,6 +68,8 @@ export function createApp(
     createSellerReviewsRouter(db));
   app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
     createBuyerOrdersRouter(db, frontendOrigin, checkoutGateway));
+  app.use("/api/buyer/wishlist", requireSession(auth, db), requireRole("buyer"),
+    createBuyerWishlistRouter(db, frontendOrigin));
   app.use("/api/seller-applications", requireSession(auth, db),
     createSellerApplicationRouter(db, frontendOrigin));
   app.use("/api/health", healthRouter);

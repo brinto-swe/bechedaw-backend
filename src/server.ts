@@ -8,6 +8,7 @@ import { ensureCategoryIndexes } from "./modules/categories/categories.js";
 import { ensureListingIndexes } from "./modules/listings/listings.js";
 import { ensureOrderIndexes } from "./modules/orders/orders.js";
 import { ensureReviewIndexes } from "./modules/reviews/reviews.js";
+import { ensureWishlistIndexes } from "./modules/wishlist/wishlist.js";
 import { createSandboxGateway, createVerificationGateway } from "./modules/orders/sslcommerz.js";
 
 async function start() {
@@ -54,6 +55,7 @@ async function start() {
     await ensureListingIndexes(database.db);
     await ensureOrderIndexes(database.db);
     await ensureReviewIndexes(database.db);
+    await ensureWishlistIndexes(database.db);
     if (stopping) return;
     const app = createApp(
       env.FRONTEND_ORIGIN, auth, database.db, createSandboxGateway(env), createVerificationGateway(env),

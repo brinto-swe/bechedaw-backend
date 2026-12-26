@@ -221,6 +221,21 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
 }
 
 export function publicListings(db: Db) {
+  async function forWishlist(ids: ObjectId[]) {
+    const rows = await db.collection<Listing>("listings").find({
+      _id: { $in: ids }, status: { $in: ["approved", "sold"] },
+    }).toArray();
+    const sold = new Set(rows.filter((row) => row.status === "sold").map((row) => row._id.toHexString()));
+    const views = await publicViews(db, rows.filter((row) => row.status === "approved"));
+    const available = new Map(views.map((view) => [view.id, view]));
+    return ids.map((id) => {
+      const listingId = id.toHexString();
+      const listing = available.get(listingId);
+      if (listing) return { listingId, availability: "available", ...listing };
+      return { listingId, availability: sold.has(listingId) ? "sold" : "unavailable" };
+    });
+  }
+
   async function list(query: PublicQuery) {
     const { page, limit, search, category, condition, minPrice, maxPrice, sort } = query;
     const filter: Filter<Listing> = { status: "approved" };
@@ -251,5 +266,5 @@ export function publicListings(db: Db) {
     return view;
   }
 
-  return { list, get };
+  return { list, get, forWishlist };
 }
