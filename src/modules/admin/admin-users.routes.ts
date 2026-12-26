@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { ObjectId, type Db, type Filter } from "mongodb";
 import { z } from "zod";
-import { pagination } from "../../validation.js";
+import { literalSearch, pagination } from "../../validation.js";
 import { roleSchema, userCollection, type Role } from "../auth/roles.js";
 
 const listQuery = pagination.extend({
@@ -47,7 +47,7 @@ export function createAdminUsersRouter(db: Db) {
     const filter: Filter<User> = {};
     if (role) filter.role = role;
     if (search) {
-      const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const pattern = new RegExp(literalSearch(search), "i");
       filter.$or = [{ name: pattern }, { email: pattern }];
     }
 

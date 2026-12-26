@@ -1,4 +1,5 @@
-import { ObjectId, type Db, type Filter, type WithId } from "mongodb";
+import { ObjectId, type Db, type Filter, type Sort, type WithId } from "mongodb";
+import { literalSearch } from "../../validation.js";
 import { userCollection } from "../auth/roles.js";
 import { categories } from "../categories/categories.js";
 
@@ -30,6 +31,7 @@ export async function ensureListingIndexes(db: Db) {
     { key: { sellerId: 1, ...newestFirst } },
     { key: { ...newestFirst } },
     { key: { status: 1, ...newestFirst } },
+    { key: { status: 1, price: 1, _id: 1 } },
   ]);
 }
 
@@ -49,10 +51,10 @@ function listingView(listing: WithId<Listing>) {
   };
 }
 
-async function listPage(db: Db, filter: Filter<Listing>, page: number, limit: number) {
+async function listPage(db: Db, filter: Filter<Listing>, page: number, limit: number, sort: Sort = newestFirst) {
   const listings = db.collection<Listing>("listings");
   const [items, total] = await Promise.all([
-    listings.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
+    listings.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).toArray(),
     listings.countDocuments(filter),
   ]);
   return { items, page, limit, total };
@@ -86,29 +88,40 @@ export function sellerListings(db: Db) {
   return { create, list };
 }
 
+async function listingNames(db: Db, rows: WithId<Listing>[]) {
+  if (!rows.length) return [];
+  const [sellers, categories] = await Promise.all([
+    db.collection(userCollection).find(
+      { _id: { $in: rows.map((row) => row.sellerId) } },
+      { projection: { name: 1 } },
+    ).toArray(),
+    db.collection<{ name: string; slug: string }>("categories").find(
+      { _id: { $in: rows.map((row) => row.categoryId) } },
+      { projection: { name: 1, slug: 1 } },
+    ).toArray(),
+  ]);
+  const sellerNames = new Map(sellers.map((seller) => [seller._id.toHexString(), seller.name]));
+  const byCategory = new Map(categories.map((category) => [category._id.toHexString(), category]));
+  return rows.map((row) => {
+    const category = byCategory.get(row.categoryId.toHexString());
+    return {
+      row,
+      sellerName: sellerNames.get(row.sellerId.toHexString()) ?? null,
+      categoryName: category?.name ?? null,
+      categorySlug: category?.slug ?? null,
+    };
+  });
+}
+
 export function adminListings(db: Db) {
   const listings = db.collection<Listing>("listings");
 
   async function reviewViews(rows: WithId<Listing>[]) {
-    if (!rows.length) return [];
-    const [sellers, categories] = await Promise.all([
-      db.collection(userCollection).find(
-        { _id: { $in: rows.map((row) => row.sellerId) } },
-        { projection: { name: 1 } },
-      ).toArray(),
-      db.collection("categories").find(
-        { _id: { $in: rows.map((row) => row.categoryId) } },
-        { projection: { name: 1 } },
-      ).toArray(),
-    ]);
-    const sellerNames = new Map(sellers.map((seller) => [seller._id.toHexString(), seller.name]));
-    const categoryNames = new Map(categories.map((category) => [category._id.toHexString(), category.name]));
-    return rows.map((row) => {
-      const view = listingView(row);
+    return (await listingNames(db, rows)).map(({ row, sellerName, categoryName }) => {
       return {
-        ...view,
-        sellerName: sellerNames.get(view.sellerId) ?? null,
-        categoryName: categoryNames.get(view.categoryId) ?? null,
+        ...listingView(row),
+        sellerName,
+        categoryName,
         moderation: row.moderation
           ? { ...row.moderation, reviewerId: row.moderation.reviewerId.toHexString() }
           : null,
@@ -144,4 +157,70 @@ export function adminListings(db: Db) {
   }
 
   return { list, get, moderate };
+}
+
+const publicSort = {
+  newest: newestFirst,
+  "price-asc": { price: 1, _id: 1 },
+  "price-desc": { price: -1, _id: -1 },
+} as const;
+
+type PublicQuery = {
+  page: number;
+  limit: number;
+  sort: keyof typeof publicSort;
+  search?: string;
+  category?: string;
+  condition?: string;
+  minPrice?: number;
+  maxPrice?: number;
+};
+
+async function publicViews(db: Db, rows: WithId<Listing>[]) {
+  return (await listingNames(db, rows)).map(({ row, sellerName, categoryName, categorySlug }) => ({
+    id: row._id.toHexString(),
+    title: row.title,
+    description: row.description,
+    price: row.price,
+    condition: row.condition,
+    location: row.location,
+    createdAt: row.createdAt,
+    sellerName,
+    categoryName,
+    categorySlug,
+  }));
+}
+
+export function publicListings(db: Db) {
+  async function list(query: PublicQuery) {
+    const { page, limit, search, category, condition, minPrice, maxPrice, sort } = query;
+    const filter: Filter<Listing> = { status: "approved" };
+    if (category) {
+      const match = await categories(db).findBySlug(category);
+      if (!match) return { items: [], page, limit, total: 0 };
+      filter.categoryId = match._id;
+    }
+    if (search) {
+      const text = new RegExp(literalSearch(search), "i");
+      filter.$or = [{ title: text }, { description: text }];
+    }
+    if (condition) filter.condition = new RegExp("^" + literalSearch(condition) + "$", "i");
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      filter.price = {
+        ...(minPrice !== undefined && { $gte: minPrice }),
+        ...(maxPrice !== undefined && { $lte: maxPrice }),
+      };
+    }
+    const result = await listPage(db, filter, page, limit, publicSort[sort]);
+    return { ...result, items: await publicViews(db, result.items) };
+  }
+
+  async function get(id: ObjectId) {
+    const row = await db.collection<Listing>("listings").findOne({ _id: id, status: "approved" });
+    if (!row) return null;
+    const [view] = await publicViews(db, [row]);
+    return view;
+  }
+
+  return { list, get };
 }

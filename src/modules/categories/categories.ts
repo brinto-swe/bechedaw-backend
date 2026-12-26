@@ -48,6 +48,10 @@ export function categories(db: Db) {
     return rows.map(adminView);
   }
 
+  async function findBySlug(slug: string) {
+    return collection.findOne({ slug }, { projection: { _id: 1 } });
+  }
+
   async function get(id: ObjectId) {
     const row = await collection.findOne({ _id: id });
     return row && adminView(row);
@@ -75,5 +79,5 @@ export function categories(db: Db) {
     return row && adminView(row);
   }
 
-  return { listPublic, listAdmin, get, create, update };
+  return { listPublic, listAdmin, findBySlug, get, create, update };
 }
