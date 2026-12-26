@@ -1,16 +1,9 @@
 import { z } from "zod";
 import type { readEnv } from "../../config/env.js";
+import type { CheckoutCustomer } from "./checkout-customer.js";
 
 type GatewayConfig = Pick<ReturnType<typeof readEnv>,
   "SSLCOMMERZ_STORE_ID" | "SSLCOMMERZ_STORE_PASSWORD" | "BETTER_AUTH_URL">;
-
-const customer = z.object({
-  name: z.string().trim().min(1).max(50),
-  email: z.email().max(50),
-  address: z.string().trim().min(1).max(50),
-  city: z.string().trim().min(1).max(50),
-  phone: z.string().trim().min(1).max(20),
-});
 
 const sandbox = "https://sandbox.sslcommerz.com";
 const responseSchema = z.discriminatedUnion("status", [
@@ -33,15 +26,13 @@ export type CheckoutGateway = (input: {
   transactionId: string;
   price: number;
   listingTitle: string;
-  buyer: unknown;
+  customer: CheckoutCustomer;
 }) => Promise<GatewayResult>;
 
 export function createSandboxGateway(env: GatewayConfig, send: typeof fetch = fetch): CheckoutGateway {
   const callback = (event: string) => new URL(`/api/payments/sslcommerz/${event}`, env.BETTER_AUTH_URL).href;
 
-  return async ({ transactionId, price, listingTitle, buyer }) => {
-    const contact = customer.safeParse(buyer);
-    if (!contact.success) return { state: "rejected" };
+  return async ({ transactionId, price, listingTitle, customer }) => {
     const body = new URLSearchParams({
       store_id: env.SSLCOMMERZ_STORE_ID,
       store_passwd: env.SSLCOMMERZ_STORE_PASSWORD,
@@ -56,12 +47,15 @@ export function createSandboxGateway(env: GatewayConfig, send: typeof fetch = fe
       product_name: listingTitle,
       product_category: "Secondhand goods",
       product_profile: "general",
-      cus_name: contact.data.name,
-      cus_email: contact.data.email,
-      cus_add1: contact.data.address,
-      cus_city: contact.data.city,
-      cus_country: "Bangladesh",
-      cus_phone: contact.data.phone,
+      cus_name: customer.name,
+      cus_email: customer.email,
+      cus_add1: customer.address,
+      cus_add2: customer.address2 ?? "",
+      cus_city: customer.city,
+      cus_state: customer.state ?? "",
+      cus_postcode: customer.postcode,
+      cus_country: customer.country,
+      cus_phone: customer.phone,
     });
     const response = await send(`${sandbox}/gwprocess/v4/api.php`, {
       method: "POST",

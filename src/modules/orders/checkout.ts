@@ -1,5 +1,5 @@
 import { MongoServerError, ObjectId, type Db } from "mongodb";
-import { userCollection } from "../auth/roles.js";
+import type { CheckoutCustomer } from "./checkout-customer.js";
 import { getApprovedListingForOrder } from "../listings/listings.js";
 import { pendingUnpaid, type Checkout, type Order } from "./orders.js";
 import type { CheckoutGateway, GatewayResult } from "./sslcommerz.js";
@@ -10,7 +10,9 @@ function existing(attempt: Checkout) {
   return attempt.state;
 }
 
-export async function initiateCheckout(db: Db, buyerId: ObjectId, id: ObjectId, gateway?: CheckoutGateway) {
+export async function initiateCheckout(
+  db: Db, buyerId: ObjectId, id: ObjectId, customer: CheckoutCustomer, gateway?: CheckoutGateway,
+) {
   const orders = db.collection<Order>("orders");
   const owner = { _id: id, buyerId };
   const order = await orders.findOne(owner);
@@ -24,10 +26,6 @@ export async function initiateCheckout(db: Db, buyerId: ObjectId, id: ObjectId, 
   if (order.checkout?.active) return existing(order.checkout);
   if (!Number.isFinite(order.price) || order.price < 10 || order.price > 500000) return "invalid-amount";
 
-  const buyer = await db.collection(userCollection).findOne(
-    { _id: buyerId },
-    { projection: { name: 1, email: 1, phone: 1, address: 1, city: 1 } },
-  );
   const attempt = { transactionId: new ObjectId().toHexString(), startedAt: new Date() };
   // The partial unique index admits only one active attempt per listing.
   try {
@@ -58,7 +56,7 @@ export async function initiateCheckout(db: Db, buyerId: ObjectId, id: ObjectId, 
       transactionId: attempt.transactionId,
       price: order.price,
       listingTitle: order.listingTitle,
-      buyer,
+      customer,
     });
   } catch {
     result = { state: "reconciliation" };

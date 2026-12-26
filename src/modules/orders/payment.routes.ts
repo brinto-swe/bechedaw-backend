@@ -1,9 +1,10 @@
 import { Router, urlencoded } from "express";
 import type { Db } from "mongodb";
+import type { Order } from "./orders.js";
 import type { VerificationGateway } from "./sslcommerz.js";
 import { notification, verifyPayment } from "./verification.js";
 
-export function createPaymentRouter(db: Db, gateway?: VerificationGateway) {
+export function createPaymentRouter(db: Db, gateway: VerificationGateway | undefined, frontendOrigin: string) {
   const router = Router();
   router.post(["/success", "/fail", "/cancel", "/ipn"],
     urlencoded({ extended: false, limit: "32kb", parameterLimit: 100 }),
@@ -23,7 +24,18 @@ export function createPaymentRouter(db: Db, gateway?: VerificationGateway) {
         res.status(404).json({ message: "Transaction not found" });
         return;
       }
-      res.status(200).json({ received: true, status: result });
+      if (req.path === "/ipn") {
+        res.status(200).json({ received: true, status: result });
+        return;
+      }
+      const order = await db.collection<Order>("orders").findOne(
+        { "checkout.transactionId": input.data.tran_id }, { projection: { _id: 1 } },
+      );
+      if (!order) {
+        res.status(404).json({ message: "Transaction not found" });
+        return;
+      }
+      res.redirect(303, new URL(`/dashboard/buyer/orders/${order._id}`, frontendOrigin).href);
     });
   return router;
 }

@@ -48,6 +48,7 @@ function orderView(order: WithId<Order>) {
     price: order.price,
     status: order.status,
     paymentStatus: order.paymentStatus,
+    checkoutState: order.checkout?.state ?? null,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
   };

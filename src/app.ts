@@ -34,7 +34,7 @@ export function createApp(
     credentials: true,
   }));
   app.all("/api/auth/*splat", toNodeHandler(auth));
-  app.use("/api/payments/sslcommerz", createPaymentRouter(db, verificationGateway));
+  app.use("/api/payments/sslcommerz", createPaymentRouter(db, verificationGateway, frontendOrigin));
   app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
     res.json({ role: res.locals.user.role });
   });

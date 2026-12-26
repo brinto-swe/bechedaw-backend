@@ -4,13 +4,14 @@ import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
 import { buyerOrders } from "./orders.js";
 import { initiateCheckout } from "./checkout.js";
+import { checkoutCustomer } from "./checkout-customer.js";
 import type { CheckoutGateway } from "./sslcommerz.js";
 
 const createInput = z.strictObject({ listingId: objectId });
 
 const checkoutErrors = {
   missing: [404, "Order not found"],
-  disabled: [503, "Checkout is unavailable until payment callbacks can be verified."],
+  disabled: [503, "Checkout is currently disabled."],
   ineligible: [409, "This order or listing is no longer eligible for checkout."],
   "invalid-amount": [400, "Checkout requires an amount between BDT 10 and 500,000."],
   reserved: [409, "Another checkout is active for this listing."],
@@ -50,16 +51,24 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?
     res.status(result.created ? 201 : 200).json(result.order);
   });
 
-  router.post("/:id/checkout", async (req, res) => {
+  router.post("/:id/checkout", json({ limit: "8kb" }), async (req, res) => {
     const id = objectId.safeParse(req.params.id);
     if (!id.success) {
       res.status(400).json({ message: "Invalid order ID" });
       return;
     }
-    const result = await initiateCheckout(db, new ObjectId(res.locals.user.id), id.data, gateway);
+    const customer = checkoutCustomer.safeParse(req.body);
+    if (!customer.success) {
+      res.status(400).json({
+        message: "Check your checkout details.",
+        fieldErrors: z.flattenError(customer.error).fieldErrors,
+      });
+      return;
+    }
+    const result = await initiateCheckout(db, new ObjectId(res.locals.user.id), id.data, customer.data, gateway);
     if (typeof result === "string") {
       const [status, message] = checkoutErrors[result];
-      res.status(status).json({ message });
+      res.status(status).json({ code: result, message });
       return;
     }
     res.json(result);
