@@ -16,14 +16,22 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
   SSLCOMMERZ_STORE_ID: z.string().trim().min(1).max(30),
   SSLCOMMERZ_STORE_PASSWORD: z.string().trim().min(1).max(30),
+  SSLCOMMERZ_SANDBOX_ENABLED: z.enum(["true", "false"]).transform((value) => value === "true").default(false),
+  SSLCOMMERZ_CALLBACK_BASE_URL: z.string().trim().refine((value) => {
+    if (!value) return true;
+    const url = URL.parse(value);
+    return url?.protocol === "https:" && (value === url.origin || value === url.origin + "/");
+  }).optional(),
   MONGODB_URI: z.string().trim().regex(/^mongodb(?:\+srv)?:\/\/[^/?#\s]+/),
   MONGODB_DB_NAME: z.string().trim().min(1)
     .regex(/^[^/\\. "$*<>:|?\x00]+$/)
     .refine((name) => Buffer.byteLength(name) < 64),
+}).refine((env) => !env.SSLCOMMERZ_SANDBOX_ENABLED || !!env.SSLCOMMERZ_CALLBACK_BASE_URL, {
+  path: ["SSLCOMMERZ_CALLBACK_BASE_URL"],
 });
 
-export function readEnv() {
-  const result = envSchema.safeParse(process.env);
+export function readEnv(source: NodeJS.ProcessEnv = process.env) {
+  const result = envSchema.safeParse(source);
   if (!result.success) {
     const names = new Set(result.error.issues.map((issue) => issue.path[0]));
     throw new Error(`Invalid environment variables: ${[...names].join(", ")}`);

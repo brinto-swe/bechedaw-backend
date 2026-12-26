@@ -2,9 +2,11 @@ import { z } from "zod";
 import type { readEnv } from "../../config/env.js";
 import type { CheckoutCustomer } from "./checkout-customer.js";
 
-type GatewayConfig = Pick<ReturnType<typeof readEnv>,
-  "SSLCOMMERZ_STORE_ID" | "SSLCOMMERZ_STORE_PASSWORD" | "BETTER_AUTH_URL">;
+type Env = ReturnType<typeof readEnv>;
+type GatewayConfig = Pick<Env, "SSLCOMMERZ_STORE_ID" | "SSLCOMMERZ_STORE_PASSWORD">;
+type CheckoutConfig = GatewayConfig & Pick<Env, "SSLCOMMERZ_SANDBOX_ENABLED" | "SSLCOMMERZ_CALLBACK_BASE_URL">;
 
+export const paymentPath = "/api/payments/sslcommerz";
 const sandbox = "https://sandbox.sslcommerz.com";
 const responseSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("FAILED") }),
@@ -29,8 +31,9 @@ export type CheckoutGateway = (input: {
   customer: CheckoutCustomer;
 }) => Promise<GatewayResult>;
 
-export function createSandboxGateway(env: GatewayConfig, send: typeof fetch = fetch): CheckoutGateway {
-  const callback = (event: string) => new URL(`/api/payments/sslcommerz/${event}`, env.BETTER_AUTH_URL).href;
+export function createSandboxGateway(env: CheckoutConfig, send: typeof fetch = fetch): CheckoutGateway | undefined {
+  if (!env.SSLCOMMERZ_SANDBOX_ENABLED) return undefined;
+  const callback = (event: string) => new URL(`${paymentPath}/${event}`, env.SSLCOMMERZ_CALLBACK_BASE_URL).href;
 
   return async ({ transactionId, price, listingTitle, customer }) => {
     const body = new URLSearchParams({
