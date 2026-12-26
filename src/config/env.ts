@@ -14,6 +14,8 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: z.string().trim().min(32),
   GOOGLE_CLIENT_ID: z.string().trim().min(1),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
+  SSLCOMMERZ_STORE_ID: z.string().trim().min(1).max(30),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().trim().min(1).max(30),
   MONGODB_URI: z.string().trim().regex(/^mongodb(?:\+srv)?:\/\/[^/?#\s]+/),
   MONGODB_DB_NAME: z.string().trim().min(1)
     .regex(/^[^/\\. "$*<>:|?\x00]+$/)

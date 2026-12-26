@@ -1,10 +1,22 @@
 import { MongoServerError, ObjectId, type Db, type WithId } from "mongodb";
 import { getApprovedListingForOrder } from "../listings/listings.js";
 
-const pendingUnpaid = { status: "pending", paymentStatus: "unpaid" } as const;
+export const pendingUnpaid = { status: "pending", paymentStatus: "unpaid" } as const;
 const newestFirst = { createdAt: -1, _id: -1 } as const;
 
-type Order = typeof pendingUnpaid & {
+type Attempt = {
+  transactionId: string;
+  startedAt: Date;
+};
+
+export type Checkout = Attempt & (
+  | { state: "initializing" | "reconciliation"; active: true }
+  | { state: "ready"; active: true; sessionKey: string; checkoutUrl: string }
+  | { state: "rejected"; active: false }
+);
+
+export type Order = typeof pendingUnpaid & {
+  checkout?: Checkout;
   buyerId: ObjectId;
   sellerId: ObjectId;
   listingId: ObjectId;
@@ -18,6 +30,7 @@ export async function ensureOrderIndexes(db: Db) {
   await db.collection<Order>("orders").createIndexes([
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
+    { key: { listingId: 1 }, unique: true, partialFilterExpression: { "checkout.active": true } },
   ]);
 }
 

@@ -14,9 +14,16 @@ import { createAdminListingsRouter } from "./modules/listings/admin-listings.rou
 import { createPublicListingsRouter } from "./modules/listings/public-listings.routes.js";
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
 import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
+import type { CheckoutGateway } from "./modules/orders/sslcommerz.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
-export function createApp(frontendOrigin: string, auth: ReturnType<typeof createAuth>, db: Db) {
+export function createApp(
+  frontendOrigin: string,
+  auth: ReturnType<typeof createAuth>,
+  db: Db,
+  // Only injected test gateways are enabled until callbacks can be verified.
+  checkoutGateway?: CheckoutGateway,
+) {
   const app = express();
   app.locals.db = db;
 
@@ -39,7 +46,7 @@ export function createApp(frontendOrigin: string, auth: ReturnType<typeof create
   app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
   app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
-    createBuyerOrdersRouter(db, frontendOrigin));
+    createBuyerOrdersRouter(db, frontendOrigin, checkoutGateway));
   app.use("/api/seller-applications", requireSession(auth, db),
     createSellerApplicationRouter(db, frontendOrigin));
   app.use("/api/health", healthRouter);

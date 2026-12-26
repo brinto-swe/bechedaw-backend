@@ -3,19 +3,36 @@ import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
 import { buyerOrders } from "./orders.js";
+import { initiateCheckout } from "./checkout.js";
+import type { CheckoutGateway } from "./sslcommerz.js";
 
 const createInput = z.strictObject({ listingId: objectId });
 
-export function createBuyerOrdersRouter(db: Db, frontendOrigin: string) {
+const checkoutErrors = {
+  missing: [404, "Order not found"],
+  disabled: [503, "Checkout is unavailable until payment callbacks can be verified."],
+  ineligible: [409, "This order or listing is no longer eligible for checkout."],
+  "invalid-amount": [400, "Checkout requires an amount between BDT 10 and 500,000."],
+  reserved: [409, "Another checkout is active for this listing."],
+  initializing: [409, "Checkout is already being initialized."],
+  rejected: [502, "Checkout was rejected. Please try again."],
+  reconciliation: [409, "Checkout could not be confirmed. The attempt requires reconciliation."],
+} as const;
+
+export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?: CheckoutGateway) {
   const router = Router();
   const service = buyerOrders(db);
 
-  router.post("/", json({ limit: "8kb" }), async (req, res) => {
+  router.use((req, res, next) => {
     const origin = req.get("origin");
-    if (origin && origin !== frontendOrigin) {
+    if (req.method === "POST" && origin && origin !== frontendOrigin) {
       res.status(403).json({ message: "Origin not allowed" });
       return;
     }
+    next();
+  });
+
+  router.post("/", json({ limit: "8kb" }), async (req, res) => {
     const input = createInput.safeParse(req.body);
     if (!input.success) {
       res.status(400).json({ message: "Provide only a valid listing ID." });
@@ -31,6 +48,21 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string) {
       return;
     }
     res.status(result.created ? 201 : 200).json(result.order);
+  });
+
+  router.post("/:id/checkout", async (req, res) => {
+    const id = objectId.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ message: "Invalid order ID" });
+      return;
+    }
+    const result = await initiateCheckout(db, new ObjectId(res.locals.user.id), id.data, gateway);
+    if (typeof result === "string") {
+      const [status, message] = checkoutErrors[result];
+      res.status(status).json({ message });
+      return;
+    }
+    res.json(result);
   });
 
   router.get("/", async (req, res) => {
