@@ -4,6 +4,7 @@ import { createDatabase } from "./config/database.js";
 import { readEnv } from "./config/env.js";
 import { configureHttpsProxy } from "./config/https-proxy.js";
 import { createAuth } from "./modules/auth/auth.js";
+import { ensureCategoryIndexes } from "./modules/categories/categories.js";
 
 async function start() {
   const env = readEnv();
@@ -45,11 +46,12 @@ async function start() {
   try {
     const auth = createAuth(env, database);
     await auth.$context;
+    await ensureCategoryIndexes(database.db);
     if (stopping) return;
     const app = createApp(env.FRONTEND_ORIGIN, auth, database.db);
     server = createServer(app);
   } catch {
-    console.error("Auth initialization failed.");
+    console.error("Auth or category index initialization failed.");
     process.exitCode = 1;
     await shutdown();
     return;
