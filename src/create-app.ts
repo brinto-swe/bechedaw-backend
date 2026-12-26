@@ -47,7 +47,7 @@ export function createApp(
     res.json({ role: res.locals.user.role });
   });
   app.use("/api/admin/users", requireSession(auth, db), requireRole("admin"),
-    createAdminUsersRouter(db));
+    createAdminUsersRouter(db, frontendOrigin));
   app.use("/api/admin/analytics", requireSession(auth, db), requireRole("admin"),
     createAdminAnalyticsRouter(db));
   app.use("/api/admin/listings", requireSession(auth, db), requireRole("admin"),

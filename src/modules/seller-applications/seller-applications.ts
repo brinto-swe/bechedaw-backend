@@ -1,5 +1,5 @@
 import { ObjectId, type Db } from "mongodb";
-import { userCollection } from "../auth/roles.js";
+import { blockedStatuses, userCollection } from "../auth/roles.js";
 
 type Application = {
   _id: ObjectId;
@@ -53,7 +53,7 @@ export function sellerApplications(db: Db) {
       if (application.status !== "pending") return "conflict";
 
       const promoted = await users.updateOne(
-        { _id: id, role: "buyer", accountIntent: "sell" },
+        { _id: id, role: "buyer", accountIntent: "sell", status: { $nin: blockedStatuses } },
         { $set: { role: "seller" } },
         { session },
       );

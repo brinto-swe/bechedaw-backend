@@ -1,9 +1,11 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { ObjectId } from "mongodb";
 import { z } from "zod";
 import type { createDatabase } from "../../config/database.js";
 import type { readEnv } from "../../config/env.js";
-import { userCollection } from "./roles.js";
+import { isBanned, userCollection } from "./roles.js";
 
 export function createAuth(
   env: ReturnType<typeof readEnv>,
@@ -15,9 +17,26 @@ export function createAuth(
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
     trustedOrigins: [env.FRONTEND_ORIGIN],
+    databaseHooks: {
+      session: {
+        create: {
+          async before(session, ctx) {
+            // Signup can create the user and session in the same Better Auth transaction.
+            const user = ctx
+              ? await ctx.context.internalAdapter.findUserById(session.userId)
+              : await db.collection(userCollection).findOne({ _id: new ObjectId(session.userId) });
+            if (!user) throw new APIError("UNAUTHORIZED", { message: "Account unavailable." });
+            if ("status" in user && isBanned(user.status)) {
+              throw new APIError("FORBIDDEN", { code: "BANNED_USER", message: "Your account has been banned." });
+            }
+          },
+        },
+      },
+    },
     user: {
       modelName: userCollection,
       additionalFields: {
+        status: { type: "string", input: false, returned: false, required: false },
         role: {
           type: "string",
           input: false,

@@ -32,7 +32,7 @@ export async function initiateCheckout(
   try {
     const reserved = await db.client.withSession((session) => session.withTransaction(async () => {
       const eligible = await db.collection("listings").findOne(
-        { _id: order.listingId, sellerId: order.sellerId, status: "approved" },
+        { _id: order.listingId, sellerId: order.sellerId, status: "approved", sellerUnavailable: { $ne: true } },
         { session, projection: { _id: 1 } },
       );
       if (!eligible) return null;

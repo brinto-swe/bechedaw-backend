@@ -19,6 +19,7 @@ type Decision = { decision: "approve" } | { decision: "reject"; reason: string }
 
 type Listing = ListingInput & Partial<ListingImage> & {
   sellerId: ObjectId;
+  sellerUnavailable?: boolean;
   status: ListingStatus;
   moderation?: Decision & { reviewerId: ObjectId; reviewedAt: Date };
   createdAt: Date;
@@ -29,7 +30,7 @@ const newestFirst = { createdAt: -1, _id: -1 } as const;
 
 export function getApprovedListingForOrder(db: Db, id: ObjectId) {
   return db.collection<Listing>("listings").findOne(
-    { _id: id, status: "approved" },
+    { _id: id, status: "approved", sellerUnavailable: { $ne: true } },
     { projection: { sellerId: 1, title: 1, price: 1 } },
   );
 }
@@ -221,9 +222,10 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
 }
 
 function approvedSearch(terms: string[]): Filter<Listing> {
-  if (!terms.length) return { status: "approved" };
+  const visible = { status: "approved", sellerUnavailable: { $ne: true } } as const;
+  if (!terms.length) return visible;
   const text = new RegExp(terms.map(literalSearch).join("|"), "i");
-  return { status: "approved", $or: [{ title: text }, { description: text }] };
+  return { ...visible, $or: [{ title: text }, { description: text }] };
 }
 
 export function publicListings(db: Db) {
@@ -242,7 +244,7 @@ export function publicListings(db: Db) {
       _id: { $in: ids }, status: { $in: ["approved", "sold"] },
     }).toArray();
     const sold = new Set(rows.filter((row) => row.status === "sold").map((row) => row._id.toHexString()));
-    const views = await publicViews(db, rows.filter((row) => row.status === "approved"));
+    const views = await publicViews(db, rows.filter((row) => row.status === "approved" && !row.sellerUnavailable));
     const available = new Map(views.map((view) => [view.id, view]));
     return ids.map((id) => {
       const listingId = id.toHexString();
@@ -272,7 +274,7 @@ export function publicListings(db: Db) {
   }
 
   async function get(id: ObjectId) {
-    const row = await db.collection<Listing>("listings").findOne({ _id: id, status: "approved" });
+    const row = await db.collection<Listing>("listings").findOne({ _id: id, ...approvedSearch([]) });
     if (!row) return null;
     const [view] = await publicViews(db, [row]);
     return view;
