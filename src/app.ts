@@ -15,6 +15,7 @@ import { createPublicListingsRouter } from "./modules/listings/public-listings.r
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
 import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
 import { createPaymentRouter } from "./modules/orders/payment.routes.js";
+import { createSellerOrdersRouter } from "./modules/orders/seller-orders.routes.js";
 import { paymentPath, type CheckoutGateway, type VerificationGateway } from "./modules/orders/sslcommerz.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
@@ -47,6 +48,8 @@ export function createApp(
     createAdminCategoriesRouter(db));
   app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
+  app.use("/api/seller/orders", requireSession(auth, db), requireRole("seller"),
+    createSellerOrdersRouter(db));
   app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
     createBuyerOrdersRouter(db, frontendOrigin, checkoutGateway));
   app.use("/api/seller-applications", requireSession(auth, db),

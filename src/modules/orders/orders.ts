@@ -3,6 +3,7 @@ import { getApprovedListingForOrder } from "../listings/listings.js";
 
 export const pendingUnpaid = { status: "pending", paymentStatus: "unpaid" } as const;
 const newestFirst = { createdAt: -1, _id: -1 } as const;
+const verifiedPaid = { status: "paid", paymentStatus: "paid", "checkout.state": "paid" } as const;
 
 type Attempt = {
   transactionId: string;
@@ -33,25 +34,52 @@ export async function ensureOrderIndexes(db: Db) {
   await db.collection<Order>("orders").createIndexes([
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
+    { key: { sellerId: 1, ...newestFirst }, partialFilterExpression: verifiedPaid },
     { key: { listingId: 1 }, unique: true, partialFilterExpression: { "checkout.active": true } },
     { key: { "checkout.transactionId": 1 }, unique: true, sparse: true },
   ]);
 }
 
-function orderView(order: WithId<Order>) {
+function orderSummary(order: WithId<Order>) {
   return {
     id: order._id.toHexString(),
-    buyerId: order.buyerId.toHexString(),
-    sellerId: order.sellerId.toHexString(),
     listingId: order.listingId.toHexString(),
     listingTitle: order.listingTitle,
     price: order.price,
     status: order.status,
     paymentStatus: order.paymentStatus,
-    checkoutState: order.checkout?.state ?? null,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
   };
+}
+
+function orderView(order: WithId<Order>) {
+  return {
+    ...orderSummary(order),
+    buyerId: order.buyerId.toHexString(),
+    sellerId: order.sellerId.toHexString(),
+    checkoutState: order.checkout?.state ?? null,
+  };
+}
+
+export function sellerOrders(db: Db) {
+  const orders = db.collection<Order>("orders");
+
+  async function list(sellerId: ObjectId, page: number, limit: number) {
+    const filter = { sellerId, ...verifiedPaid };
+    const [items, total] = await Promise.all([
+      orders.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
+      orders.countDocuments(filter),
+    ]);
+    return { items: items.map(orderSummary), page, limit, total };
+  }
+
+  async function get(sellerId: ObjectId, id: ObjectId) {
+    const order = await orders.findOne({ _id: id, sellerId, ...verifiedPaid });
+    return order && orderSummary(order);
+  }
+
+  return { list, get };
 }
 
 export function buyerOrders(db: Db) {
