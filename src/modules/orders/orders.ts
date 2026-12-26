@@ -3,7 +3,7 @@ import { getApprovedListingForOrder } from "../listings/listings.js";
 
 export const pendingUnpaid = { status: "pending", paymentStatus: "unpaid" } as const;
 const newestFirst = { createdAt: -1, _id: -1 } as const;
-const verifiedPaid = { status: "paid", paymentStatus: "paid", "checkout.state": "paid" } as const;
+export const verifiedPaid = { status: "paid", paymentStatus: "paid", "checkout.state": "paid" } as const;
 
 type Attempt = {
   transactionId: string;
@@ -35,6 +35,7 @@ export async function ensureOrderIndexes(db: Db) {
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
     { key: { sellerId: 1, ...newestFirst }, partialFilterExpression: verifiedPaid },
+    { key: { sellerId: 1, "checkout.paidAt": 1 }, partialFilterExpression: verifiedPaid },
     { key: { listingId: 1 }, unique: true, partialFilterExpression: { "checkout.active": true } },
     { key: { "checkout.transactionId": 1 }, unique: true, sparse: true },
   ]);
