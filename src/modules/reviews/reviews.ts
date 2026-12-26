@@ -1,5 +1,10 @@
-import { MongoServerError, type Db, type ObjectId } from "mongodb";
+import { MongoServerError, type Db, type Filter, type ObjectId, type WithId } from "mongodb";
+import { userCollection } from "../auth/roles.js";
 import { verifiedPaid, type Order } from "../orders/orders.js";
+
+export const reviewStatuses = ["pending", "approved", "hidden"] as const;
+type ReviewStatus = typeof reviewStatuses[number];
+const newestFirst = { createdAt: -1, _id: -1 } as const;
 
 type Review = {
   orderId: ObjectId;
@@ -10,12 +15,15 @@ type Review = {
   rating: number;
   comment: string;
   createdAt: Date;
+  status?: ReviewStatus;
+  moderation?: { reviewerId: ObjectId; reviewedAt: Date };
 };
 
 export async function ensureReviewIndexes(db: Db) {
   await db.collection<Review>("reviews").createIndexes([
     { key: { orderId: 1 }, unique: true },
-    { key: { sellerId: 1, createdAt: -1, _id: -1 } },
+    { key: { sellerId: 1, ...newestFirst } },
+    { key: newestFirst },
   ]);
 }
 
@@ -50,6 +58,7 @@ export function reviews(db: Db) {
       rating: input.rating,
       comment: input.comment,
       createdAt: new Date(),
+      status: "pending",
     };
     try {
       await collection.insertOne(review);
@@ -70,8 +79,8 @@ export function reviews(db: Db) {
       items: Pick<Review, "rating" | "comment" | "listingTitle" | "createdAt">[];
       ratings: { _id: number; count: number }[];
     }>([
-      { $match: { sellerId } },
-      { $sort: { createdAt: -1, _id: -1 } },
+      { $match: { sellerId, status: { $ne: "hidden" } } },
+      { $sort: newestFirst },
       { $facet: {
         items: [
           { $skip: (page - 1) * limit },
@@ -99,4 +108,65 @@ export function reviews(db: Db) {
   }
 
   return { create, forOrder, list };
+}
+
+export function adminReviews(db: Db) {
+  const collection = db.collection<Review>("reviews");
+  const users = db.collection<{ name: string }>(userCollection);
+
+  async function views(rows: WithId<Review>[]) {
+    const ids = rows.flatMap(({ buyerId, sellerId }) => [buyerId, sellerId]);
+    const accounts = await users.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray();
+    const names = new Map(accounts.map(({ _id, name }) => [_id.toHexString(), name]));
+    return rows.map((row) => ({
+      ...reviewView(row),
+      id: row._id.toHexString(),
+      orderId: row.orderId.toHexString(),
+      listingId: row.listingId.toHexString(),
+      listingTitle: row.listingTitle,
+      reviewerName: names.get(row.buyerId.toHexString()) ?? null,
+      sellerName: names.get(row.sellerId.toHexString()) ?? null,
+      status: row.status ?? "pending",
+      moderation: row.moderation ? {
+        reviewerId: row.moderation.reviewerId.toHexString(),
+        reviewedAt: row.moderation.reviewedAt,
+      } : null,
+    }));
+  }
+
+  async function list(page: number, limit: number, rating?: number, status?: ReviewStatus) {
+    const filter: Filter<Review> = {};
+    if (rating) filter.rating = rating;
+    if (status === "pending") {
+      filter.$or = [{ status }, { status: { $exists: false } }];
+    } else if (status) {
+      filter.status = status;
+    }
+    const [rows, total] = await Promise.all([
+      collection.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
+      collection.countDocuments(filter),
+    ]);
+    return { items: await views(rows), page, limit, total };
+  }
+
+  async function get(id: ObjectId) {
+    const row = await collection.findOne({ _id: id });
+    if (!row) return null;
+    const [view] = await views([row]);
+    return view;
+  }
+
+  async function moderate(id: ObjectId, reviewerId: ObjectId, decision: "approve" | "hide") {
+    const status = decision === "approve" ? "approved" : "hidden";
+    const updated = await collection.findOneAndUpdate(
+      { _id: id, status: { $ne: status } },
+      { $set: { status, moderation: { reviewerId, reviewedAt: new Date() } } },
+      { returnDocument: "after" },
+    );
+    if (!updated) return get(id);
+    const [view] = await views([updated]);
+    return view;
+  }
+
+  return { list, get, moderate };
 }

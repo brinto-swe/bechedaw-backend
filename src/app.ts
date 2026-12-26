@@ -20,7 +20,7 @@ import { createPaymentRouter } from "./modules/orders/payment.routes.js";
 import { createSellerEarningsRouter } from "./modules/orders/seller-earnings.routes.js";
 import { createSellerOrdersRouter } from "./modules/orders/seller-orders.routes.js";
 import { paymentPath, type CheckoutGateway, type VerificationGateway } from "./modules/orders/sslcommerz.js";
-import { createSellerReviewsRouter } from "./modules/reviews/reviews.routes.js";
+import { createAdminReviewsRouter, createSellerReviewsRouter } from "./modules/reviews/reviews.routes.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
 export function createApp(
@@ -50,6 +50,8 @@ export function createApp(
     createAdminListingsRouter(db, frontendOrigin));
   app.use("/api/admin/orders", requireSession(auth, db), requireRole("admin"), createAdminOrdersRouter(db));
   app.use("/api/admin/payments", requireSession(auth, db), requireRole("admin"), createAdminPaymentsRouter(db));
+  app.use("/api/admin/reviews", requireSession(auth, db), requireRole("admin"),
+    createAdminReviewsRouter(db, frontendOrigin));
   app.use("/api/categories", createPublicCategoriesRouter(db));
   app.use("/api/listings", createPublicListingsRouter(db));
   app.use("/api/admin/categories", requireSession(auth, db), requireRole("admin"),
