@@ -10,6 +10,7 @@ import type { createAuth } from "./modules/auth/auth.js";
 import { roles } from "./modules/auth/roles.js";
 import { createAdminCategoriesRouter, createPublicCategoriesRouter } from "./modules/categories/categories.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { createAdminListingsRouter } from "./modules/listings/admin-listings.routes.js";
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
@@ -27,6 +28,8 @@ export function createApp(frontendOrigin: string, auth: ReturnType<typeof create
   });
   app.use("/api/admin/users", requireSession(auth, db), requireRole("admin"),
     createAdminUsersRouter(db));
+  app.use("/api/admin/listings", requireSession(auth, db), requireRole("admin"),
+    createAdminListingsRouter(db, frontendOrigin));
   app.use("/api/categories", createPublicCategoriesRouter(db));
   app.use("/api/admin/categories", requireSession(auth, db), requireRole("admin"),
     createAdminCategoriesRouter(db));

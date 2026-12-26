@@ -1,4 +1,5 @@
-import { ObjectId, type Db, type WithId } from "mongodb";
+import { ObjectId, type Db, type Filter, type WithId } from "mongodb";
+import { userCollection } from "../auth/roles.js";
 import { categories } from "../categories/categories.js";
 
 type ListingInput = {
@@ -10,9 +11,14 @@ type ListingInput = {
   categoryId: ObjectId;
 };
 
+export const listingStatuses = ["pending", "approved", "rejected"] as const;
+type ListingStatus = typeof listingStatuses[number];
+type Decision = { decision: "approve" } | { decision: "reject"; reason: string };
+
 type Listing = ListingInput & {
   sellerId: ObjectId;
-  status: "pending";
+  status: ListingStatus;
+  moderation?: Decision & { reviewerId: ObjectId; reviewedAt: Date };
   createdAt: Date;
   updatedAt: Date;
 };
@@ -20,16 +26,36 @@ type Listing = ListingInput & {
 const newestFirst = { createdAt: -1, _id: -1 } as const;
 
 export async function ensureListingIndexes(db: Db) {
-  await db.collection<Listing>("listings").createIndex({ sellerId: 1, ...newestFirst });
+  await db.collection<Listing>("listings").createIndexes([
+    { key: { sellerId: 1, ...newestFirst } },
+    { key: { ...newestFirst } },
+    { key: { status: 1, ...newestFirst } },
+  ]);
 }
 
-function listingView({ _id, sellerId, categoryId, ...listing }: WithId<Listing>) {
+function listingView(listing: WithId<Listing>) {
   return {
-    ...listing,
-    id: _id.toHexString(),
-    sellerId: sellerId.toHexString(),
-    categoryId: categoryId.toHexString(),
+    id: listing._id.toHexString(),
+    sellerId: listing.sellerId.toHexString(),
+    categoryId: listing.categoryId.toHexString(),
+    title: listing.title,
+    description: listing.description,
+    price: listing.price,
+    condition: listing.condition,
+    location: listing.location,
+    status: listing.status,
+    createdAt: listing.createdAt,
+    updatedAt: listing.updatedAt,
   };
+}
+
+async function listPage(db: Db, filter: Filter<Listing>, page: number, limit: number) {
+  const listings = db.collection<Listing>("listings");
+  const [items, total] = await Promise.all([
+    listings.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
+    listings.countDocuments(filter),
+  ]);
+  return { items, page, limit, total };
 }
 
 export function sellerListings(db: Db) {
@@ -53,13 +79,69 @@ export function sellerListings(db: Db) {
   }
 
   async function list(sellerId: ObjectId, page: number, limit: number) {
-    const filter = { sellerId };
-    const [items, total] = await Promise.all([
-      listings.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
-      listings.countDocuments(filter),
-    ]);
-    return { items: items.map(listingView), page, limit, total };
+    const result = await listPage(db, { sellerId }, page, limit);
+    return { ...result, items: result.items.map(listingView) };
   }
 
   return { create, list };
+}
+
+export function adminListings(db: Db) {
+  const listings = db.collection<Listing>("listings");
+
+  async function reviewViews(rows: WithId<Listing>[]) {
+    if (!rows.length) return [];
+    const [sellers, categories] = await Promise.all([
+      db.collection(userCollection).find(
+        { _id: { $in: rows.map((row) => row.sellerId) } },
+        { projection: { name: 1 } },
+      ).toArray(),
+      db.collection("categories").find(
+        { _id: { $in: rows.map((row) => row.categoryId) } },
+        { projection: { name: 1 } },
+      ).toArray(),
+    ]);
+    const sellerNames = new Map(sellers.map((seller) => [seller._id.toHexString(), seller.name]));
+    const categoryNames = new Map(categories.map((category) => [category._id.toHexString(), category.name]));
+    return rows.map((row) => {
+      const view = listingView(row);
+      return {
+        ...view,
+        sellerName: sellerNames.get(view.sellerId) ?? null,
+        categoryName: categoryNames.get(view.categoryId) ?? null,
+        moderation: row.moderation
+          ? { ...row.moderation, reviewerId: row.moderation.reviewerId.toHexString() }
+          : null,
+      };
+    });
+  }
+
+  async function list(page: number, limit: number, status?: ListingStatus) {
+    const result = await listPage(db, status ? { status } : {}, page, limit);
+    return { ...result, items: await reviewViews(result.items) };
+  }
+
+  async function get(id: ObjectId) {
+    const row = await listings.findOne({ _id: id });
+    if (!row) return null;
+    const [view] = await reviewViews([row]);
+    return view;
+  }
+
+  async function moderate(id: ObjectId, reviewerId: ObjectId, input: Decision) {
+    const status = input.decision === "approve" ? "approved" : "rejected";
+    const reviewedAt = new Date();
+    const updated = await listings.findOneAndUpdate(
+      { _id: id, status: "pending" },
+      { $set: { status, updatedAt: reviewedAt, moderation: { ...input, reviewerId, reviewedAt } } },
+      { returnDocument: "after" },
+    );
+    const row = updated ?? await listings.findOne({ _id: id });
+    if (!row) return null;
+    if (row.status !== status) return "conflict";
+    const [view] = await reviewViews([row]);
+    return view;
+  }
+
+  return { list, get, moderate };
 }
