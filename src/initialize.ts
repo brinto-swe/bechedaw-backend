@@ -1,4 +1,4 @@
-import { createApp } from "./app.js";
+import { createApp } from "./create-app.js";
 import { createDatabase } from "./config/database.js";
 import { readEnv } from "./config/env.js";
 import { configureHttpsProxy } from "./config/https-proxy.js";
