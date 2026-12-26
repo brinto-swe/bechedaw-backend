@@ -13,6 +13,7 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { createAdminListingsRouter } from "./modules/listings/admin-listings.routes.js";
 import { createPublicListingsRouter } from "./modules/listings/public-listings.routes.js";
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
+import { createAdminOrdersRouter, createAdminPaymentsRouter } from "./modules/orders/admin-transactions.routes.js";
 import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
 import { createPaymentRouter } from "./modules/orders/payment.routes.js";
 import { createSellerEarningsRouter } from "./modules/orders/seller-earnings.routes.js";
@@ -43,6 +44,8 @@ export function createApp(
     createAdminUsersRouter(db));
   app.use("/api/admin/listings", requireSession(auth, db), requireRole("admin"),
     createAdminListingsRouter(db, frontendOrigin));
+  app.use("/api/admin/orders", requireSession(auth, db), requireRole("admin"), createAdminOrdersRouter(db));
+  app.use("/api/admin/payments", requireSession(auth, db), requireRole("admin"), createAdminPaymentsRouter(db));
   app.use("/api/categories", createPublicCategoriesRouter(db));
   app.use("/api/listings", createPublicListingsRouter(db));
   app.use("/api/admin/categories", requireSession(auth, db), requireRole("admin"),

@@ -27,6 +27,7 @@ export async function initiateCheckout(
   if (!Number.isFinite(order.price) || order.price < 10 || order.price > 500000) return "invalid-amount";
 
   const attempt = { transactionId: new ObjectId().toHexString(), startedAt: new Date() };
+  const previous = order.checkout;
   // The partial unique index admits only one active attempt per listing.
   try {
     const reserved = await db.client.withSession((session) => session.withTransaction(async () => {
@@ -36,8 +37,19 @@ export async function initiateCheckout(
       );
       if (!eligible) return null;
       return orders.findOneAndUpdate(
-        { ...owner, ...pendingUnpaid, "checkout.active": { $ne: true } },
-        { $set: { checkout: { ...attempt, state: "initializing", active: true }, updatedAt: attempt.startedAt } },
+        {
+          ...owner,
+          ...pendingUnpaid,
+          "checkout.active": { $ne: true },
+          "checkout.transactionId": previous?.transactionId ?? { $exists: false },
+        },
+        {
+          $set: { checkout: { ...attempt, state: "initializing", active: true }, updatedAt: attempt.startedAt },
+          // Keep the previous attempt alongside the new reservation without copying gateway credentials.
+          ...(previous && { $push: { checkoutHistory: {
+            transactionId: previous.transactionId, startedAt: previous.startedAt, state: previous.state,
+          } } }),
+        },
         { session },
       );
     }));

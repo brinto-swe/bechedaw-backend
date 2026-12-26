@@ -21,6 +21,7 @@ export type Checkout = Attempt & (
 
 export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "paid" }) & {
   checkout?: Checkout;
+  checkoutHistory?: Pick<Checkout, "transactionId" | "startedAt" | "state">[];
   buyerId: ObjectId;
   sellerId: ObjectId;
   listingId: ObjectId;
@@ -32,16 +33,18 @@ export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "pa
 
 export async function ensureOrderIndexes(db: Db) {
   await db.collection<Order>("orders").createIndexes([
+    { key: newestFirst },
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
     { key: { sellerId: 1, ...newestFirst }, partialFilterExpression: verifiedPaid },
     { key: { sellerId: 1, "checkout.paidAt": 1 }, partialFilterExpression: verifiedPaid },
     { key: { listingId: 1 }, unique: true, partialFilterExpression: { "checkout.active": true } },
     { key: { "checkout.transactionId": 1 }, unique: true, sparse: true },
+    { key: { "checkoutHistory.transactionId": 1 }, sparse: true },
   ]);
 }
 
-function orderSummary(order: WithId<Order>) {
+export function orderSummary(order: WithId<Order>) {
   return {
     id: order._id.toHexString(),
     listingId: order.listingId.toHexString(),
