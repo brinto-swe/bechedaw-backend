@@ -6,6 +6,7 @@ import { configureHttpsProxy } from "./config/https-proxy.js";
 import { createAuth } from "./modules/auth/auth.js";
 import { ensureCategoryIndexes } from "./modules/categories/categories.js";
 import { ensureListingIndexes } from "./modules/listings/listings.js";
+import { ensureOrderIndexes } from "./modules/orders/orders.js";
 
 async function start() {
   const env = readEnv();
@@ -49,6 +50,7 @@ async function start() {
     await auth.$context;
     await ensureCategoryIndexes(database.db);
     await ensureListingIndexes(database.db);
+    await ensureOrderIndexes(database.db);
     if (stopping) return;
     const app = createApp(env.FRONTEND_ORIGIN, auth, database.db);
     server = createServer(app);

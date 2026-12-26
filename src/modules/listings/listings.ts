@@ -27,6 +27,13 @@ type Listing = ListingInput & Partial<ListingImage> & {
 
 const newestFirst = { createdAt: -1, _id: -1 } as const;
 
+export function getApprovedListingForOrder(db: Db, id: ObjectId) {
+  return db.collection<Listing>("listings").findOne(
+    { _id: id, status: "approved" },
+    { projection: { sellerId: 1, title: 1, price: 1 } },
+  );
+}
+
 export async function ensureListingIndexes(db: Db) {
   await db.collection<Listing>("listings").createIndexes([
     { key: { sellerId: 1, ...newestFirst } },

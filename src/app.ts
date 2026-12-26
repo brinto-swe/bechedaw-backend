@@ -13,6 +13,7 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { createAdminListingsRouter } from "./modules/listings/admin-listings.routes.js";
 import { createPublicListingsRouter } from "./modules/listings/public-listings.routes.js";
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
+import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
 export function createApp(frontendOrigin: string, auth: ReturnType<typeof createAuth>, db: Db) {
@@ -37,6 +38,8 @@ export function createApp(frontendOrigin: string, auth: ReturnType<typeof create
     createAdminCategoriesRouter(db));
   app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
+  app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
+    createBuyerOrdersRouter(db, frontendOrigin));
   app.use("/api/seller-applications", requireSession(auth, db),
     createSellerApplicationRouter(db, frontendOrigin));
   app.use("/api/health", healthRouter);
