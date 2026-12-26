@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { readEnv } from "../../config/env.js";
 import type { CheckoutCustomer } from "./checkout-customer.js";
 
-type Env = ReturnType<typeof readEnv>;
+type Env = Extract<ReturnType<typeof readEnv>, { SSLCOMMERZ_SANDBOX_ENABLED: true }>;
 type GatewayConfig = Pick<Env, "SSLCOMMERZ_STORE_ID" | "SSLCOMMERZ_STORE_PASSWORD">;
 type CheckoutConfig = GatewayConfig & Pick<Env, "SSLCOMMERZ_SANDBOX_ENABLED" | "SSLCOMMERZ_CALLBACK_BASE_URL">;
 
@@ -31,8 +31,7 @@ export type CheckoutGateway = (input: {
   customer: CheckoutCustomer;
 }) => Promise<GatewayResult>;
 
-export function createSandboxGateway(env: CheckoutConfig, send: typeof fetch = fetch): CheckoutGateway | undefined {
-  if (!env.SSLCOMMERZ_SANDBOX_ENABLED) return undefined;
+export function createSandboxGateway(env: CheckoutConfig, send: typeof fetch = fetch): CheckoutGateway {
   const callback = (event: string) => new URL(`${paymentPath}/${event}`, env.SSLCOMMERZ_CALLBACK_BASE_URL).href;
 
   return async ({ transactionId, price, listingTitle, customer }) => {

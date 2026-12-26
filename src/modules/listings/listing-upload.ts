@@ -1,9 +1,10 @@
 import type { RequestHandler } from "express";
 import multer from "multer";
 
+const maxImageBytes = 4 * 1024 * 1024;
 const multipart = multer({
   storage: multer.memoryStorage(),
-  limits: { files: 1, fileSize: 5 * 1024 * 1024, fields: 6, fieldSize: 32 * 1024 },
+  limits: { files: 1, fileSize: maxImageBytes, fields: 6, fieldSize: 32 * 1024 },
 }).single("image");
 
 function validImage({ buffer, mimetype }: Express.Multer.File) {
@@ -27,7 +28,7 @@ export const parseListingUpload: RequestHandler = (req, res, next) => {
     if (error) {
       const code = error instanceof multer.MulterError ? error.code : undefined;
       if (code === "LIMIT_FILE_SIZE") {
-        res.status(413).json({ message: "Image must be 5 MB or smaller." });
+        res.status(413).json({ message: "Image must be 4 MiB or smaller." });
       } else if (code === "LIMIT_FILE_COUNT" || code === "LIMIT_UNEXPECTED_FILE") {
         res.status(400).json({ message: "Use at most one file named image." });
       } else {

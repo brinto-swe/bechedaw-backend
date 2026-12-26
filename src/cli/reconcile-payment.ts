@@ -11,6 +11,11 @@ async function main() {
     return;
   }
   const env = readEnv();
+  if (!env.SSLCOMMERZ_SANDBOX_ENABLED) {
+    console.error("Sandbox payments are disabled.");
+    process.exitCode = 1;
+    return;
+  }
   const database = createDatabase(env);
   try {
     await database.connect();
