@@ -2,18 +2,29 @@ import { json, Router } from "express";
 import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
-import { adminReviews, reviews, reviewStatuses } from "./reviews.js";
+import { adminReviews, reviewHighlights, reviews, reviewStatuses } from "./reviews.js";
 
 const reviewInput = z.strictObject({
   rating: z.int().min(1).max(5),
   comment: z.string().trim().max(500),
+  publicConsent: z.boolean().default(false),
 });
+const withdrawal = z.strictObject({ publicConsent: z.literal(false) });
 
 const adminQuery = pagination.extend({
   rating: z.string().regex(/^[1-5]$/).transform(Number).optional(),
   status: z.enum(reviewStatuses).optional(),
 });
 const moderationInput = z.strictObject({ decision: z.enum(["approve", "hide"]) });
+
+export function createPublicReviewsRouter(db: Db) {
+  const router = Router();
+  router.get("/highlights", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await reviewHighlights(db));
+  });
+  return router;
+}
 
 export function createBuyerReviewRouter(db: Db) {
   const router = Router();
@@ -26,7 +37,7 @@ export function createBuyerReviewRouter(db: Db) {
     }
     const input = reviewInput.safeParse(req.body);
     if (!input.success) {
-      res.status(400).json({ message: "Provide a whole rating from 1 to 5 and a comment of up to 500 characters." });
+      res.status(400).json({ message: "Use a whole rating from 1 to 5, a comment of up to 500 characters, and a boolean consent choice." });
       return;
     }
     const result = await service.create(new ObjectId(res.locals.user.id), id.data, input.data);
@@ -43,6 +54,19 @@ export function createBuyerReviewRouter(db: Db) {
       return;
     }
     res.status(201).json(result);
+  });
+  router.patch("/:id/review/consent", json({ limit: "8kb" }), async (req, res) => {
+    const id = objectId.safeParse(req.params.id);
+    if (!id.success || !withdrawal.safeParse(req.body).success) {
+      res.status(400).json({ message: "Provide a valid order ID and set publicConsent to false." });
+      return;
+    }
+    const review = await service.withdrawConsent(new ObjectId(res.locals.user.id), id.data);
+    if (!review) {
+      res.status(404).json({ message: "Review not found" });
+      return;
+    }
+    res.json(review);
   });
   return router;
 }

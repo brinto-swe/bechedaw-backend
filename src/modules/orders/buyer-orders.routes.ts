@@ -29,7 +29,7 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?
 
   router.use((req, res, next) => {
     const origin = req.get("origin");
-    if (req.method === "POST" && origin && origin !== frontendOrigin) {
+    if ((req.method === "POST" || req.method === "PATCH") && origin && origin !== frontendOrigin) {
       res.status(403).json({ message: "Origin not allowed" });
       return;
     }

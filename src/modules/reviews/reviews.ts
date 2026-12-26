@@ -14,6 +14,7 @@ type Review = {
   listingTitle: string;
   rating: number;
   comment: string;
+  publicConsent?: boolean;
   createdAt: Date;
   status?: ReviewStatus;
   moderation?: { reviewerId: ObjectId; reviewedAt: Date };
@@ -24,6 +25,7 @@ export async function ensureReviewIndexes(db: Db) {
     { key: { orderId: 1 }, unique: true },
     { key: { sellerId: 1, ...newestFirst } },
     { key: newestFirst },
+    { key: { status: 1, publicConsent: 1, ...newestFirst } },
   ]);
 }
 
@@ -31,11 +33,22 @@ function reviewView(review: Review) {
   return { rating: review.rating, comment: review.comment, createdAt: review.createdAt };
 }
 
+function buyerReviewView(review: Review) {
+  return { ...reviewView(review), publicConsent: review.publicConsent === true };
+}
+
+export async function reviewHighlights(db: Db) {
+  return db.collection<Review>("reviews").find(
+    { status: "approved", publicConsent: true, comment: /\S/ },
+    { projection: { _id: 0, rating: 1, comment: 1 } },
+  ).sort(newestFirst).limit(3).toArray();
+}
+
 export function reviews(db: Db) {
   const collection = db.collection<Review>("reviews");
   const orders = db.collection<Order>("orders");
 
-  async function create(buyerId: ObjectId, orderId: ObjectId, input: Pick<Review, "rating" | "comment">) {
+  async function create(buyerId: ObjectId, orderId: ObjectId, input: Pick<Review, "rating" | "comment" | "publicConsent">) {
     const order = await orders.findOne(
       { _id: orderId, buyerId },
       { projection: { sellerId: 1, listingId: 1, listingTitle: 1, status: 1, paymentStatus: 1,
@@ -57,6 +70,7 @@ export function reviews(db: Db) {
       listingTitle: order.listingTitle,
       rating: input.rating,
       comment: input.comment,
+      publicConsent: input.publicConsent === true,
       createdAt: new Date(),
       status: "pending",
     };
@@ -66,12 +80,21 @@ export function reviews(db: Db) {
       if (error instanceof MongoServerError && error.code === 11000) return "duplicate";
       throw error;
     }
-    return reviewView(review);
+    return buyerReviewView(review);
   }
 
   async function forOrder(buyerId: ObjectId, orderId: ObjectId) {
     const review = await collection.findOne({ buyerId, orderId });
-    return review && reviewView(review);
+    return review && buyerReviewView(review);
+  }
+
+  async function withdrawConsent(buyerId: ObjectId, orderId: ObjectId) {
+    const review = await collection.findOneAndUpdate(
+      { buyerId, orderId },
+      { $set: { publicConsent: false } },
+      { returnDocument: "after" },
+    );
+    return review && buyerReviewView(review);
   }
 
   async function list(sellerId: ObjectId, page: number, limit: number) {
@@ -107,7 +130,7 @@ export function reviews(db: Db) {
     };
   }
 
-  return { create, forOrder, list };
+  return { create, forOrder, withdrawConsent, list };
 }
 
 export function adminReviews(db: Db) {
