@@ -14,7 +14,8 @@ import { createAdminListingsRouter } from "./modules/listings/admin-listings.rou
 import { createPublicListingsRouter } from "./modules/listings/public-listings.routes.js";
 import { createSellerListingsRouter } from "./modules/listings/seller-listings.routes.js";
 import { createBuyerOrdersRouter } from "./modules/orders/buyer-orders.routes.js";
-import type { CheckoutGateway } from "./modules/orders/sslcommerz.js";
+import { createPaymentRouter } from "./modules/orders/payment.routes.js";
+import type { CheckoutGateway, VerificationGateway } from "./modules/orders/sslcommerz.js";
 import { createSellerApplicationRouter } from "./modules/seller-applications/seller-applications.routes.js";
 
 export function createApp(
@@ -23,6 +24,7 @@ export function createApp(
   db: Db,
   // Only injected test gateways are enabled until callbacks can be verified.
   checkoutGateway?: CheckoutGateway,
+  verificationGateway?: VerificationGateway,
 ) {
   const app = express();
   app.locals.db = db;
@@ -32,6 +34,7 @@ export function createApp(
     credentials: true,
   }));
   app.all("/api/auth/*splat", toNodeHandler(auth));
+  app.use("/api/payments/sslcommerz", createPaymentRouter(db, verificationGateway));
   app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
     res.json({ role: res.locals.user.role });
   });

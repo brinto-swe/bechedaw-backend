@@ -76,3 +76,30 @@ export function createSandboxGateway(env: GatewayConfig, send: typeof fetch = fe
     return { state: "ready", checkoutUrl: result.data.GatewayPageURL, sessionKey: result.data.sessionkey };
   };
 }
+
+export function createVerificationGateway(env: GatewayConfig, send: typeof fetch = fetch) {
+  async function read(endpoint: string, params: Record<string, string>): Promise<unknown> {
+    const url = new URL(`/validator/api/${endpoint}.php`, sandbox);
+    url.search = new URLSearchParams({
+      ...params,
+      store_id: env.SSLCOMMERZ_STORE_ID,
+      store_passwd: env.SSLCOMMERZ_STORE_PASSWORD,
+      format: "json",
+      v: "1",
+    }).toString();
+    const response = await send(url, {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("Gateway verification failed");
+    return response.json();
+  }
+
+  return {
+    validate: (valId: string) => read("validationserverAPI", { val_id: valId }),
+    query: (transactionId: string) => read("merchantTransIDvalidationAPI", { tran_id: transactionId }),
+  };
+}
+
+export type VerificationGateway = ReturnType<typeof createVerificationGateway>;

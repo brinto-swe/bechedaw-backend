@@ -7,6 +7,7 @@ import { createAuth } from "./modules/auth/auth.js";
 import { ensureCategoryIndexes } from "./modules/categories/categories.js";
 import { ensureListingIndexes } from "./modules/listings/listings.js";
 import { ensureOrderIndexes } from "./modules/orders/orders.js";
+import { createVerificationGateway } from "./modules/orders/sslcommerz.js";
 
 async function start() {
   const env = readEnv();
@@ -52,7 +53,7 @@ async function start() {
     await ensureListingIndexes(database.db);
     await ensureOrderIndexes(database.db);
     if (stopping) return;
-    const app = createApp(env.FRONTEND_ORIGIN, auth, database.db);
+    const app = createApp(env.FRONTEND_ORIGIN, auth, database.db, undefined, createVerificationGateway(env));
     server = createServer(app);
   } catch {
     console.error("Auth or database index initialization failed.");

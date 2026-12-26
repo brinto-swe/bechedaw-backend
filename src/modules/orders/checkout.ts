@@ -6,6 +6,7 @@ import type { CheckoutGateway, GatewayResult } from "./sslcommerz.js";
 
 function existing(attempt: Checkout) {
   if (attempt.state === "ready") return { checkoutUrl: attempt.checkoutUrl };
+  if (attempt.state === "paid" || attempt.state === "released") return "ineligible";
   return attempt.state;
 }
 
@@ -15,13 +16,12 @@ export async function initiateCheckout(db: Db, buyerId: ObjectId, id: ObjectId, 
   const order = await orders.findOne(owner);
   if (!order) return "missing";
   if (order.status !== "pending" || order.paymentStatus !== "unpaid") return "ineligible";
-  if (!gateway) return "disabled";
-  if (order.checkout?.active) return existing(order.checkout);
-
   const listing = await getApprovedListingForOrder(db, order.listingId);
   if (!listing || !listing.sellerId.equals(order.sellerId) || listing.sellerId.equals(buyerId)) {
     return "ineligible";
   }
+  if (!gateway) return "disabled";
+  if (order.checkout?.active) return existing(order.checkout);
   if (!Number.isFinite(order.price) || order.price < 10 || order.price > 500000) return "invalid-amount";
 
   const buyer = await db.collection(userCollection).findOne(
@@ -31,10 +31,18 @@ export async function initiateCheckout(db: Db, buyerId: ObjectId, id: ObjectId, 
   const attempt = { transactionId: new ObjectId().toHexString(), startedAt: new Date() };
   // The partial unique index admits only one active attempt per listing.
   try {
-    const reserved = await orders.findOneAndUpdate(
-      { ...owner, ...pendingUnpaid, "checkout.active": { $ne: true } },
-      { $set: { checkout: { ...attempt, state: "initializing", active: true }, updatedAt: attempt.startedAt } },
-    );
+    const reserved = await db.client.withSession((session) => session.withTransaction(async () => {
+      const eligible = await db.collection("listings").findOne(
+        { _id: order.listingId, sellerId: order.sellerId, status: "approved" },
+        { session, projection: { _id: 1 } },
+      );
+      if (!eligible) return null;
+      return orders.findOneAndUpdate(
+        { ...owner, ...pendingUnpaid, "checkout.active": { $ne: true } },
+        { $set: { checkout: { ...attempt, state: "initializing", active: true }, updatedAt: attempt.startedAt } },
+        { session },
+      );
+    }));
     if (!reserved) {
       const current = await orders.findOne(owner);
       return current?.checkout?.active ? existing(current.checkout) : "ineligible";

@@ -7,15 +7,18 @@ const newestFirst = { createdAt: -1, _id: -1 } as const;
 type Attempt = {
   transactionId: string;
   startedAt: Date;
+  sessionKey?: string;
+  checkoutUrl?: string;
 };
 
 export type Checkout = Attempt & (
   | { state: "initializing" | "reconciliation"; active: true }
   | { state: "ready"; active: true; sessionKey: string; checkoutUrl: string }
-  | { state: "rejected"; active: false }
+  | { state: "rejected" | "released"; active: false }
+  | { state: "paid"; active: false; paidAt: Date; validationId: string }
 );
 
-export type Order = typeof pendingUnpaid & {
+export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "paid" }) & {
   checkout?: Checkout;
   buyerId: ObjectId;
   sellerId: ObjectId;
@@ -31,6 +34,7 @@ export async function ensureOrderIndexes(db: Db) {
     { key: { buyerId: 1, listingId: 1 }, unique: true, partialFilterExpression: pendingUnpaid },
     { key: { buyerId: 1, ...newestFirst } },
     { key: { listingId: 1 }, unique: true, partialFilterExpression: { "checkout.active": true } },
+    { key: { "checkout.transactionId": 1 }, unique: true, sparse: true },
   ]);
 }
 

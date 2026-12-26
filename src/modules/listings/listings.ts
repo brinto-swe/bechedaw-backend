@@ -14,7 +14,7 @@ type ListingInput = {
 };
 
 export const listingStatuses = ["pending", "approved", "rejected"] as const;
-type ListingStatus = typeof listingStatuses[number];
+type ListingStatus = typeof listingStatuses[number] | "sold";
 type Decision = { decision: "approve" } | { decision: "reject"; reason: string };
 
 type Listing = ListingInput & Partial<ListingImage> & {
