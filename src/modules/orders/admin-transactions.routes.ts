@@ -6,7 +6,7 @@ import { orderSummary, type Order } from "./orders.js";
 import { transactionId } from "./verification.js";
 
 const orderQuery = pagination.extend({
-  status: z.enum(["pending", "paid"]).optional(),
+  status: z.enum(["pending", "paid", "superseded"]).optional(),
   paymentStatus: z.enum(["unpaid", "paid"]).optional(),
 });
 const paymentQuery = pagination.extend({

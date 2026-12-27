@@ -36,7 +36,7 @@ export async function adminAnalytics(db: Db, days: number, now = new Date()) {
     rejected: listings.counts.get("rejected") ?? 0,
     sold: listings.counts.get("sold") ?? 0,
   };
-  const orderStatus = { pending: 0, paid: 0 };
+  const orderStatus = { pending: 0, paid: 0, superseded: 0 };
   const ordersByDate = new Map<string, number>();
   for (const { _id, count } of created) {
     orderStatus[_id.status] += count;

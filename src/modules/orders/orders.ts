@@ -1,5 +1,5 @@
-import { MongoServerError, ObjectId, type Db, type WithId } from "mongodb";
-import { getApprovedListingForOrder } from "../listings/listings.js";
+import { ObjectId, type Db, type WithId } from "mongodb";
+import { lockApprovedListing } from "../listings/listings.js";
 
 export const pendingUnpaid = { status: "pending", paymentStatus: "unpaid" } as const;
 const newestFirst = { createdAt: -1, _id: -1 } as const;
@@ -19,7 +19,8 @@ export type Checkout = Attempt & (
   | { state: "paid"; active: false; paidAt: Date; validationId: string }
 );
 
-export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "paid" }) & {
+export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "paid" } |
+  { status: "superseded"; paymentStatus: "unpaid" }) & {
   checkout?: Checkout;
   fulfillmentStatus?: "confirmed" | "shipped" | "delivered";
   shippedAt?: Date;
@@ -111,13 +112,12 @@ export function buyerOrders(db: Db) {
   const orders = db.collection<Order>("orders");
 
   async function create(buyerId: ObjectId, listingId: ObjectId) {
-    const listing = await getApprovedListingForOrder(db, listingId);
-    if (!listing) return "missing";
-    if (listing.sellerId.equals(buyerId)) return "self-purchase";
-
     const filter = { buyerId, listingId, ...pendingUnpaid };
-    const now = new Date();
-    try {
+    return db.client.withSession((session) => session.withTransaction(async () => {
+      const listing = await lockApprovedListing(db, session, listingId);
+      if (!listing) return "missing" as const;
+      if (listing.sellerId.equals(buyerId)) return "self-purchase" as const;
+      const now = new Date();
       const result = await orders.findOneAndUpdate(
         filter,
         { $setOnInsert: {
@@ -127,17 +127,11 @@ export function buyerOrders(db: Db) {
           createdAt: now,
           updatedAt: now,
         } },
-        { upsert: true, returnDocument: "after", includeResultMetadata: true },
+        { session, upsert: true, returnDocument: "after", includeResultMetadata: true },
       );
       if (!result.value) throw new Error("Order was not saved.");
       return { created: Boolean(result.lastErrorObject?.upserted), order: orderView(result.value) };
-    } catch (error) {
-      // Concurrent upserts can race on the partial unique index.
-      if (!(error instanceof MongoServerError && error.code === 11000)) throw error;
-      const existing = await orders.findOne(filter);
-      if (!existing) throw error;
-      return { created: false, order: orderView(existing) };
-    }
+    }));
   }
 
   async function list(buyerId: ObjectId, page: number, limit: number) {

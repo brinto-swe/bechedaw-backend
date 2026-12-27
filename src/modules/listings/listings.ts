@@ -1,4 +1,5 @@
-import { ObjectId, type Db, type Filter, type Sort, type WithId } from "mongodb";
+import { ObjectId, type ClientSession, type Db, type Filter, type Sort, type WithId } from "mongodb";
+import type { Order } from "../orders/orders.js";
 import { literalSearch } from "../../validation.js";
 import { deleteImage, uploadImage, type ListingImage } from "../../config/cloudinary.js";
 import { userCollection } from "../auth/roles.js";
@@ -14,25 +15,44 @@ type ListingInput = {
 };
 
 export const listingStatuses = ["pending", "approved", "rejected"] as const;
-type ListingStatus = typeof listingStatuses[number] | "sold";
+type ListingStatus = typeof listingStatuses[number] | "sold" | "deleted";
 type Decision = { decision: "approve" } | { decision: "reject"; reason: string };
+type Moderation = Decision & { reviewerId: ObjectId; reviewedAt: Date };
 
 type Listing = ListingInput & Partial<ListingImage> & {
   sellerId: ObjectId;
   sellerUnavailable?: boolean;
   viewCount?: number;
   status: ListingStatus;
-  moderation?: Decision & { reviewerId: ObjectId; reviewedAt: Date };
+  moderation?: Moderation;
+  moderationHistory?: Moderation[];
+  deletedAt?: Date;
+  orderRevision?: number;
   createdAt: Date;
   updatedAt: Date;
 };
 
 const newestFirst = { createdAt: -1, _id: -1 } as const;
 
+const approvedListing = { status: "approved", sellerUnavailable: { $ne: true } } as const;
+
 export function getApprovedListingForOrder(db: Db, id: ObjectId) {
   return db.collection<Listing>("listings").findOne(
-    { _id: id, status: "approved", sellerUnavailable: { $ne: true } },
+    { _id: id, ...approvedListing },
     { projection: { sellerId: 1, title: 1, price: 1 } },
+  );
+}
+
+// Order creation, checkout and seller mutations must contend on the same document.
+// A transactional read alone allows a checkout to commit against an older snapshot.
+export function lockApprovedListing(db: Db, session: ClientSession, id: ObjectId, snapshot?: Order) {
+  return db.collection<Listing>("listings").findOneAndUpdate(
+    {
+      _id: id, ...approvedListing,
+      ...(snapshot && { sellerId: snapshot.sellerId, price: snapshot.price, title: snapshot.listingTitle }),
+    },
+    { $inc: { orderRevision: 1 } },
+    { session, projection: { sellerId: 1, title: 1, price: 1 } },
   );
 }
 
@@ -111,11 +131,57 @@ export function sellerListings(db: Db) {
   }
 
   async function list(sellerId: ObjectId, page: number, limit: number) {
-    const result = await listPage(db, { sellerId }, page, limit);
+    const result = await listPage(db, { sellerId, status: { $ne: "deleted" } }, page, limit);
     return { ...result, items: result.items.map(listingView) };
   }
 
-  return { create, list };
+  async function get(sellerId: ObjectId, id: ObjectId) {
+    const row = await listings.findOne({ _id: id, sellerId, status: { $ne: "deleted" } });
+    if (row?.sellerUnavailable) return "suspended" as const;
+    return row && listingView(row);
+  }
+
+  async function change(sellerId: ObjectId, id: ObjectId, changes?: Partial<ListingInput>) {
+    const orders = db.collection<Order>("orders");
+    return db.client.withSession((session) => session.withTransaction(async () => {
+      const owner = { _id: id, sellerId };
+      const row = await listings.findOne(owner, { session });
+      if (!row || row.status === "deleted") return null;
+      if (row.sellerUnavailable) return "suspended" as const;
+      if (row.status === "sold") return "sold" as const;
+      if (await orders.findOne({ listingId: id, "checkout.active": true }, { session, projection: { _id: 1 } })) {
+        return "checkout" as const;
+      }
+      if (changes) {
+        const category = await db.collection("categories").findOne(
+          { _id: changes.categoryId ?? row.categoryId, active: true }, { session, projection: { _id: 1 } },
+        );
+        if (!category) return "category" as const;
+        const changed = (Object.keys(changes) as (keyof ListingInput)[]).some((key) =>
+          key === "categoryId" ? !row.categoryId.equals(changes.categoryId) : changes[key] !== row[key]);
+        if (!changed) return listingView(row);
+      }
+
+      const now = new Date();
+      const updated = await listings.findOneAndUpdate(
+        { ...owner, status: row.status, sellerUnavailable: { $ne: true } },
+        changes ? {
+          $set: { ...changes, status: "pending", updatedAt: now },
+          ...(row.moderation && { $push: { moderationHistory: row.moderation }, $unset: { moderation: "" } }),
+        } : { $set: { status: "deleted", deletedAt: now, updatedAt: now } },
+        { session, returnDocument: "after" },
+      );
+      if (!updated) return "conflict" as const;
+      // Free the pending-order uniqueness slot without changing any purchase snapshots.
+      await orders.updateMany(
+        { listingId: id, status: "pending", paymentStatus: "unpaid", "checkout.active": { $ne: true } },
+        { $set: { status: "superseded", updatedAt: now } }, { session },
+      );
+      return listingView(updated);
+    }));
+  }
+
+  return { create, list, get, change };
 }
 
 async function listingNames(db: Db, rows: WithId<Listing>[]) {
@@ -145,6 +211,7 @@ async function listingNames(db: Db, rows: WithId<Listing>[]) {
 
 export function adminListings(db: Db) {
   const listings = db.collection<Listing>("listings");
+  const decisionView = (entry: Moderation) => ({ ...entry, reviewerId: entry.reviewerId.toHexString() });
 
   async function reviewViews(rows: WithId<Listing>[]) {
     return (await listingNames(db, rows)).map(({ row, sellerName, categoryName }) => {
@@ -152,20 +219,19 @@ export function adminListings(db: Db) {
         ...listingView(row),
         sellerName,
         categoryName,
-        moderation: row.moderation
-          ? { ...row.moderation, reviewerId: row.moderation.reviewerId.toHexString() }
-          : null,
+        moderation: row.moderation ? decisionView(row.moderation) : null,
+        moderationHistory: (row.moderationHistory ?? []).map(decisionView),
       };
     });
   }
 
   async function list(page: number, limit: number, status?: ListingStatus) {
-    const result = await listPage(db, status ? { status } : {}, page, limit);
+    const result = await listPage(db, { status: status ?? { $ne: "deleted" } }, page, limit);
     return { ...result, items: await reviewViews(result.items) };
   }
 
   async function get(id: ObjectId) {
-    const row = await listings.findOne({ _id: id });
+    const row = await listings.findOne({ _id: id, status: { $ne: "deleted" } });
     if (!row) return null;
     const [view] = await reviewViews([row]);
     return view;
@@ -180,7 +246,7 @@ export function adminListings(db: Db) {
       { returnDocument: "after" },
     );
     const row = updated ?? await listings.findOne({ _id: id });
-    if (!row) return null;
+    if (!row || row.status === "deleted") return null;
     if (row.status !== status) return "conflict";
     const [view] = await reviewViews([row]);
     return view;
@@ -224,10 +290,9 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
 }
 
 function approvedSearch(terms: string[]): Filter<Listing> {
-  const visible = { status: "approved", sellerUnavailable: { $ne: true } } as const;
-  if (!terms.length) return visible;
+  if (!terms.length) return { ...approvedListing };
   const text = new RegExp(terms.map(literalSearch).join("|"), "i");
-  return { ...visible, $or: [{ title: text }, { description: text }] };
+  return { ...approvedListing, $or: [{ title: text }, { description: text }] };
 }
 
 export function publicListings(db: Db) {

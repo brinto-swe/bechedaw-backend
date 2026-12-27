@@ -1,6 +1,6 @@
 import { MongoServerError, ObjectId, type Db } from "mongodb";
 import type { CheckoutCustomer } from "./checkout-customer.js";
-import { getApprovedListingForOrder } from "../listings/listings.js";
+import { getApprovedListingForOrder, lockApprovedListing } from "../listings/listings.js";
 import { pendingUnpaid, type Checkout, type Order } from "./orders.js";
 import type { CheckoutGateway, GatewayResult } from "./sslcommerz.js";
 
@@ -19,7 +19,8 @@ export async function initiateCheckout(
   if (!order) return "missing";
   if (order.status !== "pending" || order.paymentStatus !== "unpaid") return "ineligible";
   const listing = await getApprovedListingForOrder(db, order.listingId);
-  if (!listing || !listing.sellerId.equals(order.sellerId) || listing.sellerId.equals(buyerId)) {
+  if (!listing || !listing.sellerId.equals(order.sellerId) || listing.sellerId.equals(buyerId) ||
+    listing.price !== order.price || listing.title !== order.listingTitle) {
     return "ineligible";
   }
   if (!gateway) return "disabled";
@@ -31,10 +32,7 @@ export async function initiateCheckout(
   // The partial unique index admits only one active attempt per listing.
   try {
     const reserved = await db.client.withSession((session) => session.withTransaction(async () => {
-      const eligible = await db.collection("listings").findOne(
-        { _id: order.listingId, sellerId: order.sellerId, status: "approved", sellerUnavailable: { $ne: true } },
-        { session, projection: { _id: 1 } },
-      );
+      const eligible = await lockApprovedListing(db, session, order.listingId, order);
       if (!eligible) return null;
       return orders.findOneAndUpdate(
         {
