@@ -4,7 +4,7 @@ import type { CheckoutCustomer } from "./checkout-customer.js";
 
 type Env = Extract<ReturnType<typeof readEnv>, { SSLCOMMERZ_SANDBOX_ENABLED: true }>;
 type GatewayConfig = Pick<Env, "SSLCOMMERZ_STORE_ID" | "SSLCOMMERZ_STORE_PASSWORD">;
-type CheckoutConfig = GatewayConfig & Pick<Env, "SSLCOMMERZ_SANDBOX_ENABLED" | "SSLCOMMERZ_CALLBACK_BASE_URL">;
+type CheckoutConfig = GatewayConfig & Pick<Env, "SSLCOMMERZ_SANDBOX_ENABLED" | "SSLCOMMERZ_CALLBACK_BASE_URL" | "FRONTEND_ORIGIN">;
 
 export const paymentPath = "/api/payments/sslcommerz";
 const sandbox = "https://sandbox.sslcommerz.com";
@@ -32,7 +32,13 @@ export type CheckoutGateway = (input: {
 }) => Promise<GatewayResult>;
 
 export function createSandboxGateway(env: CheckoutConfig, send: typeof fetch = fetch): CheckoutGateway {
-  const callback = (event: string) => new URL(`${paymentPath}/${event}`, env.SSLCOMMERZ_CALLBACK_BASE_URL).href;
+  const configured = new URL(env.SSLCOMMERZ_CALLBACK_BASE_URL);
+  const frontend = new URL(env.FRONTEND_ORIGIN);
+  // Netlify forwards /api to the deployed backend. A local ngrok tunnel can disappear mid-payment.
+  const useProxy = frontend.protocol === "https:" && frontend.hostname.endsWith(".netlify.app") &&
+    (configured.hostname.endsWith(".ngrok-free.dev") || configured.hostname.endsWith(".ngrok-free.app"));
+  const base = useProxy ? frontend : configured;
+  const callback = (event: string) => new URL(`${paymentPath}/${event}`, base).href;
 
   return async ({ transactionId, price, listingTitle, customer }) => {
     const body = new URLSearchParams({
