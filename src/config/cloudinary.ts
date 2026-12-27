@@ -9,7 +9,7 @@ const credentials = z.object({
 
 export type ListingImage = { imageUrl: string; imagePublicId: string };
 
-export async function uploadListingImage(buffer: Buffer): Promise<ListingImage> {
+function configureCloudinary() {
   const env = credentials.parse(process.env);
   cloudinary.config({
     cloud_name: env.CLOUDINARY_CLOUD_NAME,
@@ -17,11 +17,14 @@ export async function uploadListingImage(buffer: Buffer): Promise<ListingImage> 
     api_secret: env.CLOUDINARY_API_SECRET,
     secure: true,
   });
+}
 
+export async function uploadImage(buffer: Buffer, folder: "listings" | "categories"): Promise<ListingImage> {
+  configureCloudinary();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
       resource_type: "image",
-      folder: "bechedaw/listings",
+      folder: `bechedaw/${folder}`,
       allowed_formats: ["jpg", "jpeg", "png", "webp"],
       disable_promises: true,
     }, (error, result) => {
@@ -36,7 +39,8 @@ export async function uploadListingImage(buffer: Buffer): Promise<ListingImage> 
   });
 }
 
-export async function deleteListingImage(publicId: string) {
+export async function deleteImage(publicId: string) {
+  configureCloudinary();
   const { result } = await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
   if (result !== "ok" && result !== "not found") throw new Error("Image cleanup failed");
 }

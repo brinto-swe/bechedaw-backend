@@ -1,6 +1,6 @@
 import { ObjectId, type Db, type Filter, type Sort, type WithId } from "mongodb";
 import { literalSearch } from "../../validation.js";
-import { deleteListingImage, uploadListingImage, type ListingImage } from "../../config/cloudinary.js";
+import { deleteImage, uploadImage, type ListingImage } from "../../config/cloudinary.js";
 import { userCollection } from "../auth/roles.js";
 import { categories } from "../categories/categories.js";
 
@@ -82,7 +82,7 @@ export function sellerListings(db: Db) {
     let image: ListingImage | undefined;
     if (buffer) {
       try {
-        image = await uploadListingImage(buffer);
+        image = await uploadImage(buffer, "listings");
       } catch {
         return "upload-failed" as const;
       }
@@ -101,7 +101,7 @@ export function sellerListings(db: Db) {
       ({ insertedId } = await listings.insertOne(listing));
     } catch (error) {
       if (image) {
-        await deleteListingImage(image.imagePublicId).catch(() => {
+        await deleteImage(image.imagePublicId).catch(() => {
           console.error("Listing image cleanup failed.");
         });
       }

@@ -22,7 +22,7 @@ function validImage({ buffer, mimetype }: Express.Multer.File) {
   }
 }
 
-export const parseListingUpload: RequestHandler = (req, res, next) => {
+export const parseImageUpload: RequestHandler = (req, res, next) => {
   if (!req.is("multipart/form-data")) return next();
   multipart(req, res, (error: unknown) => {
     if (error) {
@@ -32,7 +32,7 @@ export const parseListingUpload: RequestHandler = (req, res, next) => {
       } else if (code === "LIMIT_FILE_COUNT" || code === "LIMIT_UNEXPECTED_FILE") {
         res.status(400).json({ message: "Use at most one file named image." });
       } else {
-        res.status(400).json({ message: "Invalid multipart listing data." });
+        res.status(400).json({ message: "Invalid multipart form data." });
       }
       return;
     }

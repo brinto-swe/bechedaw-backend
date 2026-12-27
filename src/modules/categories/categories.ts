@@ -1,4 +1,5 @@
 import { ObjectId, type Db, type WithId } from "mongodb";
+import { deleteImage, uploadImage, type ListingImage } from "../../config/cloudinary.js";
 
 type CategoryFields = {
   name: string;
@@ -6,7 +7,7 @@ type CategoryFields = {
   active: boolean;
 };
 
-type Category = CategoryFields & {
+type Category = CategoryFields & Partial<ListingImage> & {
   nameKey: string;
   slug: string;
   createdAt: Date;
@@ -26,8 +27,23 @@ export async function ensureCategoryIndexes(db: Db) {
   ]);
 }
 
-function summary({ _id, name, slug }: WithId<Category>) {
-  return { id: _id.toHexString(), name, slug };
+function summary({ _id, name, slug, imageUrl }: WithId<Category>) {
+  return { id: _id.toHexString(), name, slug, imageUrl };
+}
+
+export class CategoryImageError extends Error {}
+
+async function upload(buffer?: Buffer) {
+  if (!buffer) return;
+  try {
+    return await uploadImage(buffer, "categories");
+  } catch {
+    throw new CategoryImageError();
+  }
+}
+
+async function cleanup(publicId?: string) {
+  if (publicId) await deleteImage(publicId).catch(() => console.error("Category image cleanup failed."));
 }
 
 function adminView(category: WithId<Category>) {
@@ -38,9 +54,15 @@ export function categories(db: Db) {
   const collection = db.collection<Category>("categories");
 
   async function listPublic() {
-    const rows = await collection.find({ active: true }, { projection: { name: 1, slug: 1 } })
+    const rows = await collection.find({ active: true }, { projection: { name: 1, slug: 1, imageUrl: 1 } })
       .sort({ nameKey: 1 }).toArray();
-    return rows.map(summary);
+    if (!rows.length) return [];
+    const totals = await db.collection("listings").aggregate<{ _id: ObjectId; count: number }>([
+      { $match: { categoryId: { $in: rows.map(({ _id }) => _id) }, status: "approved", sellerUnavailable: { $ne: true } } },
+      { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+    ]).toArray();
+    const counts = new Map(totals.map(({ _id, count }) => [_id.toHexString(), count]));
+    return rows.map((row) => ({ ...summary(row), listingCount: counts.get(row._id.toHexString()) ?? 0 }));
   }
 
   async function listAdmin() {
@@ -57,26 +79,43 @@ export function categories(db: Db) {
     return row && adminView(row);
   }
 
-  async function create(fields: CategoryFields) {
+  async function create(fields: CategoryFields, buffer?: Buffer) {
     const slug = categoryKey(fields.name);
     const now = new Date();
-    const category = { ...fields, slug, nameKey: slug, createdAt: now, updatedAt: now };
-    const { insertedId } = await collection.insertOne(category);
-    return adminView({ ...category, _id: insertedId });
+    const image = await upload(buffer);
+    const category = { ...fields, ...image, slug, nameKey: slug, createdAt: now, updatedAt: now };
+    try {
+      const { insertedId } = await collection.insertOne(category);
+      return adminView({ ...category, _id: insertedId });
+    } catch (error) {
+      await cleanup(image?.imagePublicId);
+      throw error;
+    }
   }
 
-  async function update(id: ObjectId, fields: Partial<CategoryFields>) {
+  async function update(id: ObjectId, fields: Partial<CategoryFields>, buffer?: Buffer, removeImage = false) {
+    const image = await upload(buffer);
     const changes = {
       ...fields,
+      ...image,
       ...(fields.name && { nameKey: categoryKey(fields.name) }),
       updatedAt: new Date(),
     };
-    const row = await collection.findOneAndUpdate(
+    // Read the replaced image atomically so concurrent edits clean up only their own predecessor.
+    const previous = await collection.findOneAndUpdate(
       { _id: id },
-      { $set: changes },
-      { returnDocument: "after" },
-    );
-    return row && adminView(row);
+      { $set: changes, ...(removeImage && { $unset: { imageUrl: "", imagePublicId: "" } }) },
+      { returnDocument: "before" },
+    ).catch(async (error) => {
+      await cleanup(image?.imagePublicId);
+      throw error;
+    });
+    if (!previous) {
+      await cleanup(image?.imagePublicId);
+      return null;
+    }
+    if (image || removeImage) await cleanup(previous.imagePublicId);
+    return adminView({ ...previous, ...changes, ...(removeImage && { imageUrl: undefined }) });
   }
 
   return { listPublic, listAdmin, findBySlug, get, create, update };

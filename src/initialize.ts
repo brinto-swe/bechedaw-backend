@@ -3,7 +3,7 @@ import { createDatabase } from "./config/database.js";
 import { readEnv } from "./config/env.js";
 import { configureHttpsProxy } from "./config/https-proxy.js";
 import { createAuth } from "./modules/auth/auth.js";
-import { ensureAssistantIndexes } from "./modules/assistant/rate-limit.js";
+import { ensureRateLimitIndexes } from "./middlewares/rate-limit.js";
 import { ensureCategoryIndexes } from "./modules/categories/categories.js";
 import { ensureListingIndexes } from "./modules/listings/listings.js";
 import { ensureOrderIndexes } from "./modules/orders/orders.js";
@@ -24,7 +24,8 @@ export async function initializeApp() {
     await ensureOrderIndexes(database.db);
     await ensureReviewIndexes(database.db);
     await ensureWishlistIndexes(database.db);
-    if (env.GEMINI_API_KEY) await ensureAssistantIndexes(database.db);
+    await ensureRateLimitIndexes(database.db);
+    await database.db.collection("contact_messages").createIndex({ createdAt: -1, _id: -1 });
 
     const app = createApp(
       env.FRONTEND_ORIGIN,

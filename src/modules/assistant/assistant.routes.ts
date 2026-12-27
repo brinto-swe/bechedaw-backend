@@ -3,7 +3,7 @@ import { json, Router } from "express";
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { publicListings } from "../listings/listings.js";
-import { consumeRequest } from "./rate-limit.js";
+import { consumeRequest } from "../../middlewares/rate-limit.js";
 
 const input = z.strictObject({
   message: z.string().trim().min(1).max(500).regex(/[a-z\u0980-\u09ff]/i),

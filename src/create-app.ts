@@ -11,6 +11,7 @@ import { createAdminAnalyticsRouter } from "./modules/admin/admin-analytics.rout
 import type { createAuth } from "./modules/auth/auth.js";
 import { roles } from "./modules/auth/roles.js";
 import { createAdminCategoriesRouter, createPublicCategoriesRouter } from "./modules/categories/categories.routes.js";
+import { createContactRouter, createInboxRouter } from "./modules/contact/contact.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { createAdminListingsRouter } from "./modules/listings/admin-listings.routes.js";
 import { createPublicListingsRouter } from "./modules/listings/public-listings.routes.js";
@@ -57,10 +58,12 @@ export function createApp(
   app.use("/api/admin/reviews", requireSession(auth, db), requireRole("admin"),
     createAdminReviewsRouter(db, frontendOrigin));
   app.use("/api/categories", createPublicCategoriesRouter(db));
+  app.use("/api/contact", createContactRouter(db, frontendOrigin));
+  app.use("/api/admin/contact", requireSession(auth, db), requireRole("admin"), createInboxRouter(db, frontendOrigin));
   app.use("/api/listings", createPublicListingsRouter(db));
   app.use("/api/reviews", createPublicReviewsRouter(db));
   app.use("/api/admin/categories", requireSession(auth, db), requireRole("admin"),
-    createAdminCategoriesRouter(db));
+    createAdminCategoriesRouter(db, frontendOrigin));
   app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
   app.use("/api/seller/orders", requireSession(auth, db), requireRole("seller"),

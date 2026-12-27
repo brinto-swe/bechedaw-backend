@@ -3,7 +3,7 @@ import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { objectId, pagination } from "../../validation.js";
 import { sellerListings } from "./listings.js";
-import { parseListingUpload } from "./listing-upload.js";
+import { parseImageUpload } from "../../middlewares/image-upload.js";
 
 const createInput = z.strictObject({
   title: z.string().trim().min(1).max(120),
@@ -29,7 +29,7 @@ export function createSellerListingsRouter(db: Db, frontendOrigin: string) {
       return;
     }
     next();
-  }, json({ limit: "32kb" }), parseListingUpload, async (req, res) => {
+  }, json({ limit: "32kb" }), parseImageUpload, async (req, res) => {
     const schema = req.is("multipart/form-data") ? multipartInput : createInput;
     const input = schema.safeParse(req.body);
     if (!input.success) {
