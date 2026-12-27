@@ -2,10 +2,12 @@ import { Router } from "express";
 import { ObjectId, type Db } from "mongodb";
 import { objectId, pagination } from "../../validation.js";
 import { sellerOrders } from "./orders.js";
+import { fulfillmentAction } from "./fulfillment.js";
 
-export function createSellerOrdersRouter(db: Db) {
+export function createSellerOrdersRouter(db: Db, frontendOrigin: string) {
   const router = Router();
   const service = sellerOrders(db);
+  router.patch("/:id/ship", fulfillmentAction(db, frontendOrigin, "ship"));
 
   router.get("/", async (req, res) => {
     const query = pagination.safeParse(req.query);

@@ -111,6 +111,7 @@ export async function verifyPayment(
       const updated = await orders.updateOne(active, { $set: {
         status: "paid",
         paymentStatus: "paid",
+        fulfillmentStatus: "confirmed",
         "checkout.state": "paid",
         "checkout.active": false,
         "checkout.paidAt": now,

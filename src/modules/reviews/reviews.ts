@@ -1,6 +1,6 @@
 import { MongoServerError, type Db, type Filter, type ObjectId, type WithId } from "mongodb";
 import { userCollection } from "../auth/roles.js";
-import { verifiedPaid, type Order } from "../orders/orders.js";
+import { hasVerifiedPayment, type Order } from "../orders/orders.js";
 
 export const reviewStatuses = ["pending", "approved", "hidden"] as const;
 type ReviewStatus = typeof reviewStatuses[number];
@@ -58,14 +58,11 @@ export function reviews(db: Db) {
   async function create(buyerId: ObjectId, orderId: ObjectId, input: Pick<Review, "rating" | "comment" | "publicConsent">) {
     const order = await orders.findOne(
       { _id: orderId, buyerId },
-      { projection: { sellerId: 1, listingId: 1, listingTitle: 1, status: 1, paymentStatus: 1,
+      { projection: { sellerId: 1, listingId: 1, listingTitle: 1, status: 1, paymentStatus: 1, fulfillmentStatus: 1,
         "checkout.state": 1, "checkout.paidAt": 1, "checkout.validationId": 1 } },
     );
     if (!order) return "missing";
-    const checkout = order.checkout;
-    if (order.status !== verifiedPaid.status || order.paymentStatus !== verifiedPaid.paymentStatus ||
-      checkout?.state !== verifiedPaid["checkout.state"] || !(checkout.paidAt instanceof Date) ||
-      !checkout.validationId?.trim()) {
+    if (!hasVerifiedPayment(order) || order.fulfillmentStatus !== "delivered") {
       return "ineligible";
     }
 

@@ -21,6 +21,9 @@ export type Checkout = Attempt & (
 
 export type Order = (typeof pendingUnpaid | { status: "paid"; paymentStatus: "paid" }) & {
   checkout?: Checkout;
+  fulfillmentStatus?: "confirmed" | "shipped" | "delivered";
+  shippedAt?: Date;
+  deliveredAt?: Date;
   checkoutHistory?: Pick<Checkout, "transactionId" | "startedAt" | "state">[];
   buyerId: ObjectId;
   sellerId: ObjectId;
@@ -58,9 +61,26 @@ export function orderSummary(order: WithId<Order>) {
   };
 }
 
-function orderView(order: WithId<Order>) {
+export function hasVerifiedPayment(order: Order) {
+  const checkout = order.checkout;
+  return order.status === "paid" && order.paymentStatus === "paid" && checkout?.state === "paid" &&
+    checkout.paidAt instanceof Date && typeof checkout.validationId === "string" && Boolean(checkout.validationId.trim());
+}
+
+export function fulfillmentView(order: WithId<Order>) {
+  const paid = hasVerifiedPayment(order);
   return {
     ...orderSummary(order),
+    fulfillmentStatus: paid ? order.fulfillmentStatus ?? "confirmed" : null,
+    confirmedAt: paid && order.checkout?.state === "paid" ? order.checkout.paidAt : null,
+    shippedAt: paid ? order.shippedAt ?? null : null,
+    deliveredAt: paid ? order.deliveredAt ?? null : null,
+  };
+}
+
+function orderView(order: WithId<Order>) {
+  return {
+    ...fulfillmentView(order),
     buyerId: order.buyerId.toHexString(),
     sellerId: order.sellerId.toHexString(),
     checkoutState: order.checkout?.state ?? null,
@@ -76,12 +96,12 @@ export function sellerOrders(db: Db) {
       orders.find(filter).sort(newestFirst).skip((page - 1) * limit).limit(limit).toArray(),
       orders.countDocuments(filter),
     ]);
-    return { items: items.map(orderSummary), page, limit, total };
+    return { items: items.map(fulfillmentView), page, limit, total };
   }
 
   async function get(sellerId: ObjectId, id: ObjectId) {
     const order = await orders.findOne({ _id: id, sellerId, ...verifiedPaid });
-    return order && orderSummary(order);
+    return order && fulfillmentView(order);
   }
 
   return { list, get };

@@ -67,7 +67,7 @@ export function createApp(
   app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
   app.use("/api/seller/orders", requireSession(auth, db), requireRole("seller"),
-    createSellerOrdersRouter(db));
+    createSellerOrdersRouter(db, frontendOrigin));
   app.use("/api/seller/earnings", requireSession(auth, db), requireRole("seller"),
     createSellerEarningsRouter(db));
   app.use("/api/seller/reviews", requireSession(auth, db), requireRole("seller"),

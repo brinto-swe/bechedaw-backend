@@ -5,6 +5,7 @@ import { objectId, pagination } from "../../validation.js";
 import { createBuyerReviewRouter } from "../reviews/reviews.routes.js";
 import { reviews } from "../reviews/reviews.js";
 import { buyerOrders } from "./orders.js";
+import { fulfillmentAction } from "./fulfillment.js";
 import { initiateCheckout } from "./checkout.js";
 import { checkoutCustomer } from "./checkout-customer.js";
 import type { CheckoutGateway } from "./sslcommerz.js";
@@ -37,6 +38,7 @@ export function createBuyerOrdersRouter(db: Db, frontendOrigin: string, gateway?
   });
 
   router.use(createBuyerReviewRouter(db));
+  router.patch("/:id/deliver", fulfillmentAction(db, frontendOrigin, "deliver"));
 
   router.post("/", json({ limit: "8kb" }), async (req, res) => {
     const input = createInput.safeParse(req.body);

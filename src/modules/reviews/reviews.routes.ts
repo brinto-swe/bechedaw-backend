@@ -46,7 +46,7 @@ export function createBuyerReviewRouter(db: Db) {
       return;
     }
     if (result === "ineligible") {
-      res.status(409).json({ message: "Only orders with a verified payment can be reviewed." });
+      res.status(409).json({ message: "Only delivered orders with a verified payment can be reviewed." });
       return;
     }
     if (result === "duplicate") {
