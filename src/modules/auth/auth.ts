@@ -1,11 +1,15 @@
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { jwt } from "better-auth/plugins/jwt";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import type { createDatabase } from "../../config/database.js";
 import type { readEnv } from "../../config/env.js";
 import { isBanned, userCollection } from "./roles.js";
+
+export const jwtAlgorithm = "ES256";
+export const jwtAudience = "bechedaw-api";
 
 export function createAuth(
   env: ReturnType<typeof readEnv>,
@@ -17,6 +21,16 @@ export function createAuth(
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
     trustedOrigins: [env.FRONTEND_ORIGIN],
+    plugins: [jwt({
+      disableSettingJwtHeader: true,
+      jwks: { keyPairConfig: { alg: jwtAlgorithm } },
+      jwt: {
+        issuer: env.BETTER_AUTH_URL,
+        audience: jwtAudience,
+        expirationTime: "5m",
+        definePayload: ({ session }) => ({ sid: session.id }),
+      },
+    })],
     databaseHooks: {
       session: {
         create: {

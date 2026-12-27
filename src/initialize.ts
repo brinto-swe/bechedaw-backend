@@ -34,6 +34,7 @@ export async function initializeApp() {
       env.SSLCOMMERZ_SANDBOX_ENABLED ? createSandboxGateway(env) : undefined,
       env.SSLCOMMERZ_SANDBOX_ENABLED ? createVerificationGateway(env) : undefined,
       env.GEMINI_API_KEY,
+      env.STRICT_JWT_REQUIRED,
     );
     return { app, port: env.PORT, close: database.close };
   } catch (error) {

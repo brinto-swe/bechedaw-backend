@@ -34,52 +34,58 @@ export function createApp(
   checkoutGateway?: CheckoutGateway,
   verificationGateway?: VerificationGateway,
   geminiApiKey?: string,
+  strictJwtRequired = true,
 ) {
   const app = express();
+  const authenticate = requireSession(auth, db, strictJwtRequired);
   app.locals.db = db;
 
   app.use(cors({
     origin: (origin, callback) => callback(null, origin === frontendOrigin),
     credentials: true,
   }));
+  app.use("/api/auth", (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
   app.all("/api/auth/*splat", toNodeHandler(auth));
-  app.use("/api/assistant", requireSession(auth, db), createAssistantRouter(db, frontendOrigin, geminiApiKey));
+  app.use("/api/assistant", authenticate, createAssistantRouter(db, frontendOrigin, geminiApiKey));
   app.use(paymentPath, createPaymentRouter(db, verificationGateway, frontendOrigin));
-  app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
+  app.get("/api/me", authenticate, requireRole(...roles), (_req, res) => {
     res.json({ role: res.locals.user.role });
   });
-  app.use("/api/me/profile", requireSession(auth, db), requireRole("buyer", "seller"),
+  app.use("/api/me/profile", authenticate, requireRole("buyer", "seller"),
     createProfileRouter(db, frontendOrigin));
-  app.use("/api/admin/users", requireSession(auth, db), requireRole("admin"),
+  app.use("/api/admin/users", authenticate, requireRole("admin"),
     createAdminUsersRouter(db, frontendOrigin));
-  app.use("/api/admin/analytics", requireSession(auth, db), requireRole("admin"),
+  app.use("/api/admin/analytics", authenticate, requireRole("admin"),
     createAdminAnalyticsRouter(db));
-  app.use("/api/admin/listings", requireSession(auth, db), requireRole("admin"),
+  app.use("/api/admin/listings", authenticate, requireRole("admin"),
     createAdminListingsRouter(db, frontendOrigin));
-  app.use("/api/admin/orders", requireSession(auth, db), requireRole("admin"), createAdminOrdersRouter(db));
-  app.use("/api/admin/payments", requireSession(auth, db), requireRole("admin"), createAdminPaymentsRouter(db));
-  app.use("/api/admin/reviews", requireSession(auth, db), requireRole("admin"),
+  app.use("/api/admin/orders", authenticate, requireRole("admin"), createAdminOrdersRouter(db));
+  app.use("/api/admin/payments", authenticate, requireRole("admin"), createAdminPaymentsRouter(db));
+  app.use("/api/admin/reviews", authenticate, requireRole("admin"),
     createAdminReviewsRouter(db, frontendOrigin));
   app.use("/api/categories", createPublicCategoriesRouter(db));
   app.use("/api/contact", createContactRouter(db, frontendOrigin));
-  app.use("/api/admin/contact", requireSession(auth, db), requireRole("admin"), createInboxRouter(db, frontendOrigin));
+  app.use("/api/admin/contact", authenticate, requireRole("admin"), createInboxRouter(db, frontendOrigin));
   app.use("/api/listings", createPublicListingsRouter(db));
   app.use("/api/reviews", createPublicReviewsRouter(db));
-  app.use("/api/admin/categories", requireSession(auth, db), requireRole("admin"),
+  app.use("/api/admin/categories", authenticate, requireRole("admin"),
     createAdminCategoriesRouter(db, frontendOrigin));
-  app.use("/api/seller/listings", requireSession(auth, db), requireRole("seller"),
+  app.use("/api/seller/listings", authenticate, requireRole("seller"),
     createSellerListingsRouter(db, frontendOrigin));
-  app.use("/api/seller/orders", requireSession(auth, db), requireRole("seller"),
+  app.use("/api/seller/orders", authenticate, requireRole("seller"),
     createSellerOrdersRouter(db, frontendOrigin));
-  app.use("/api/seller/earnings", requireSession(auth, db), requireRole("seller"),
+  app.use("/api/seller/earnings", authenticate, requireRole("seller"),
     createSellerEarningsRouter(db));
-  app.use("/api/seller/reviews", requireSession(auth, db), requireRole("seller"),
+  app.use("/api/seller/reviews", authenticate, requireRole("seller"),
     createSellerReviewsRouter(db));
-  app.use("/api/buyer/orders", requireSession(auth, db), requireRole("buyer"),
+  app.use("/api/buyer/orders", authenticate, requireRole("buyer"),
     createBuyerOrdersRouter(db, frontendOrigin, checkoutGateway));
-  app.use("/api/buyer/wishlist", requireSession(auth, db), requireRole("buyer"),
+  app.use("/api/buyer/wishlist", authenticate, requireRole("buyer"),
     createBuyerWishlistRouter(db, frontendOrigin));
-  app.use("/api/seller-applications", requireSession(auth, db),
+  app.use("/api/seller-applications", authenticate,
     createSellerApplicationRouter(db, frontendOrigin));
   app.use("/api/health", healthRouter);
   app.use(notFound);

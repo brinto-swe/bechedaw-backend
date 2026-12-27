@@ -11,6 +11,7 @@ const envSchema = z.object({
     .pipe(z.number().int().min(1).max(65535)).default(5000),
   FRONTEND_ORIGIN: httpOrigin,
   BETTER_AUTH_URL: httpOrigin,
+  STRICT_JWT_REQUIRED: z.enum(["true", "false"]).transform((value) => value === "true").default(true),
   BETTER_AUTH_SECRET: z.string().trim().min(32),
   GOOGLE_CLIENT_ID: z.string().trim().min(1),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
