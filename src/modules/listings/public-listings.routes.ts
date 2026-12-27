@@ -8,6 +8,7 @@ const price = z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number)
   .pipe(z.number().max(Number.MAX_SAFE_INTEGER / 100));
 
 const listQuery = pagination.extend({
+  featured: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   search: z.string().trim().max(100).optional(),
   category: z.string().trim().max(200).regex(/^[\p{L}\p{M}\p{N}]+(?:-[\p{L}\p{M}\p{N}]+)*$/u).optional(),
   condition: z.string().trim().min(1).max(60).optional(),

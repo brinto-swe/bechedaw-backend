@@ -22,6 +22,7 @@ type Moderation = Decision & { reviewerId: ObjectId; reviewedAt: Date };
 type Listing = ListingInput & Partial<ListingImage> & {
   sellerId: ObjectId;
   sellerUnavailable?: boolean;
+  isFeatured?: boolean;
   viewCount?: number;
   status: ListingStatus;
   moderation?: Moderation;
@@ -61,6 +62,7 @@ export async function ensureListingIndexes(db: Db) {
     { key: { sellerId: 1, ...newestFirst } },
     { key: { ...newestFirst } },
     { key: { status: 1, ...newestFirst } },
+    { key: { isFeatured: 1, ...newestFirst }, partialFilterExpression: { isFeatured: true } },
     { key: { status: 1, price: 1, _id: 1 } },
   ]);
 }
@@ -113,6 +115,7 @@ export function sellerListings(db: Db) {
       ...image,
       sellerId,
       status: "pending",
+      isFeatured: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -166,9 +169,9 @@ export function sellerListings(db: Db) {
       const updated = await listings.findOneAndUpdate(
         { ...owner, status: row.status, sellerUnavailable: { $ne: true } },
         changes ? {
-          $set: { ...changes, status: "pending", updatedAt: now },
+          $set: { ...changes, status: "pending", isFeatured: false, updatedAt: now },
           ...(row.moderation && { $push: { moderationHistory: row.moderation }, $unset: { moderation: "" } }),
-        } : { $set: { status: "deleted", deletedAt: now, updatedAt: now } },
+        } : { $set: { status: "deleted", isFeatured: false, deletedAt: now, updatedAt: now } },
         { session, returnDocument: "after" },
       );
       if (!updated) return "conflict" as const;
@@ -215,8 +218,11 @@ export function adminListings(db: Db) {
 
   async function reviewViews(rows: WithId<Listing>[]) {
     return (await listingNames(db, rows)).map(({ row, sellerName, categoryName }) => {
+      const canFeature = row.status === approvedListing.status && !row.sellerUnavailable;
       return {
         ...listingView(row),
+        canFeature,
+        isFeatured: canFeature && row.isFeatured === true,
         sellerName,
         categoryName,
         moderation: row.moderation ? decisionView(row.moderation) : null,
@@ -252,7 +258,20 @@ export function adminListings(db: Db) {
     return view;
   }
 
-  return { list, get, moderate };
+  async function setFeatured(id: ObjectId, isFeatured: boolean) {
+    const row = await listings.findOneAndUpdate(
+      { _id: id, ...approvedListing },
+      { $set: { isFeatured } },
+      { returnDocument: "after" },
+    );
+    if (!row) {
+      const existing = await listings.findOne({ _id: id, status: { $ne: "deleted" } }, { projection: { _id: 1 } });
+      return existing ? "conflict" : null;
+    }
+    return { id: row._id.toHexString(), isFeatured: row.isFeatured };
+  }
+
+  return { list, get, moderate, setFeatured };
 }
 
 const publicSort = {
@@ -266,6 +285,7 @@ type PublicQuery = {
   limit: number;
   sort: keyof typeof publicSort;
   search?: string;
+  featured?: boolean;
   category?: string;
   condition?: string;
   location?: string;
@@ -277,6 +297,7 @@ async function publicViews(db: Db, rows: WithId<Listing>[]) {
   return (await listingNames(db, rows)).map(({ row, sellerName, categoryName, categorySlug }) => ({
     id: row._id.toHexString(),
     title: row.title,
+    isFeatured: row.isFeatured === true,
     imageUrl: row.imageUrl,
     description: row.description,
     price: row.price,
@@ -332,8 +353,9 @@ export function publicListings(db: Db) {
   }
 
   async function list(query: PublicQuery) {
-    const { page, limit, search, category, condition, location, minPrice, maxPrice, sort } = query;
+    const { page, limit, search, category, condition, location, minPrice, maxPrice, sort, featured } = query;
     const filter = approvedSearch(search ? [search] : []);
+    if (featured !== undefined) filter.isFeatured = featured ? true : { $ne: true };
     if (category) {
       const match = await categories(db).findBySlug(category);
       if (!match) return { items: [], page, limit, total: 0 };

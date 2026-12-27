@@ -5,6 +5,7 @@ import { objectId, pagination } from "../../validation.js";
 import { adminListings, listingStatuses } from "./listings.js";
 
 const listQuery = pagination.extend({ status: z.enum(listingStatuses).optional() });
+const featuredInput = z.strictObject({ isFeatured: z.boolean() });
 const moderationInput = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("approve") }),
   z.strictObject({ decision: z.literal("reject"), reason: z.string().trim().min(1).max(300) }),
@@ -38,12 +39,35 @@ export function createAdminListingsRouter(db: Db, frontendOrigin: string) {
     res.json(listing);
   });
 
-  router.patch("/:id/moderation", json({ limit: "8kb" }), async (req, res) => {
+  router.use((req, res, next) => {
     const origin = req.get("origin");
-    if (origin && origin !== frontendOrigin) {
+    if (req.method === "PATCH" && origin && origin !== frontendOrigin) {
       res.status(403).json({ message: "Origin not allowed" });
       return;
     }
+    next();
+  });
+
+  router.patch("/:id/featured", json({ limit: "1kb" }), async (req, res) => {
+    const id = objectId.safeParse(req.params.id);
+    const input = featuredInput.safeParse(req.body);
+    if (!id.success || !input.success) {
+      res.status(400).json({ message: "Provide a valid listing ID and a boolean isFeatured value." });
+      return;
+    }
+    const result = await service.setFeatured(id.data, input.data.isFeatured);
+    if (!result) {
+      res.status(404).json({ message: "Listing not found" });
+      return;
+    }
+    if (result === "conflict") {
+      res.status(409).json({ message: "Only approved, publicly visible listings can be featured or unfeatured." });
+      return;
+    }
+    res.json(result);
+  });
+
+  router.patch("/:id/moderation", json({ limit: "8kb" }), async (req, res) => {
     const id = objectId.safeParse(req.params.id);
     if (!id.success) {
       res.status(400).json({ message: "Invalid listing ID" });

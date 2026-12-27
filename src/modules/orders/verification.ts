@@ -121,7 +121,7 @@ export async function verifyPayment(
       if (!updated.matchedCount) return false;
       const sold = await db.collection("listings").updateOne(
         { _id: order.listingId, status: "approved", sellerId: order.sellerId },
-        { $set: { status: "sold", updatedAt: now } },
+        { $set: { status: "sold", isFeatured: false, updatedAt: now } },
         { session },
       );
       if (!sold.matchedCount) throw new Error("Listing settlement failed");
