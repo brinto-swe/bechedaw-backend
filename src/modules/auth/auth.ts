@@ -36,6 +36,11 @@ export function createAuth(
     user: {
       modelName: userCollection,
       additionalFields: {
+        phone: { type: "string", input: false, returned: false, required: false },
+        address: { type: "string", input: false, returned: false, required: false },
+        businessName: { type: "string", input: false, returned: false, required: false },
+        businessDescription: { type: "string", input: false, returned: false, required: false },
+        profileImagePublicId: { type: "string", input: false, returned: false, required: false },
         status: { type: "string", input: false, returned: false, required: false },
         role: {
           type: "string",

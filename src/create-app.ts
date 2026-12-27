@@ -10,6 +10,7 @@ import { createAdminUsersRouter } from "./modules/admin/admin-users.routes.js";
 import { createAdminAnalyticsRouter } from "./modules/admin/admin-analytics.routes.js";
 import type { createAuth } from "./modules/auth/auth.js";
 import { roles } from "./modules/auth/roles.js";
+import { createProfileRouter } from "./modules/profile/profile.routes.js";
 import { createAdminCategoriesRouter, createPublicCategoriesRouter } from "./modules/categories/categories.routes.js";
 import { createContactRouter, createInboxRouter } from "./modules/contact/contact.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
@@ -47,6 +48,8 @@ export function createApp(
   app.get("/api/me", requireSession(auth, db), requireRole(...roles), (_req, res) => {
     res.json({ role: res.locals.user.role });
   });
+  app.use("/api/me/profile", requireSession(auth, db), requireRole("buyer", "seller"),
+    createProfileRouter(db, frontendOrigin));
   app.use("/api/admin/users", requireSession(auth, db), requireRole("admin"),
     createAdminUsersRouter(db, frontendOrigin));
   app.use("/api/admin/analytics", requireSession(auth, db), requireRole("admin"),

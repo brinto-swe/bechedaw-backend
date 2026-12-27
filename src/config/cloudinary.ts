@@ -19,7 +19,7 @@ function configureCloudinary() {
   });
 }
 
-export async function uploadImage(buffer: Buffer, folder: "listings" | "categories"): Promise<ListingImage> {
+export async function uploadImage(buffer: Buffer, folder: "listings" | "categories" | "profiles"): Promise<ListingImage> {
   configureCloudinary();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
