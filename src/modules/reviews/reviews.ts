@@ -38,10 +38,17 @@ function buyerReviewView(review: Review) {
 }
 
 export async function reviewHighlights(db: Db) {
-  return db.collection<Review>("reviews").find(
+  const highlights = await db.collection<Review>("reviews").find(
     { status: "approved", publicConsent: true, comment: /\S/ },
     { projection: { _id: 0, rating: 1, comment: 1 } },
   ).sort(newestFirst).limit(3).toArray();
+  if (highlights.length) return highlights;
+
+  const samples = await db.collection<{ rating: number; comment: string }>("sampleReviews").find(
+    { rating: { $in: [1, 2, 3, 4, 5] }, comment: /\S/ },
+    { projection: { _id: 0, rating: 1, comment: 1 } },
+  ).sort({ _id: 1 }).limit(3).toArray();
+  return samples.map(({ rating, comment }) => ({ rating, comment, sample: true }));
 }
 
 export function reviews(db: Db) {
